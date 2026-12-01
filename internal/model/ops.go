@@ -75,6 +75,11 @@ type ScreenSnapshot struct {
 	// 0/候选 M 只」那句），所以这个键缺失只可能来自还没接线的旧二进制，不代表「当日 0 拦截」。
 	// 空串在这里只用于接线前的旧数据回放，接线批（11-24）之后不应再出现。
 	LimitBrief string `json:"limit_brief,omitempty"`
+	// FundBrief 阶段2 财务因子影子摘要（screener.FinaBrief 产出，只对当日个股候选做 PIT 观测）。
+	// 三态：未观测（未接线/旧二进制/当日无个股候选）⇒ 键不出现；观测过 ⇒ 恒非空，
+	// 全 unknown 也写「财务影子 0/N 有值」，与「没算过」在数据面上可区分。
+	// 与 limit_brief 同一纪律：纯观测，不改候选与任何决策。
+	FundBrief string `json:"fund_brief,omitempty"`
 }
 
 // CandidateSnapshot 单只候选的快照。
@@ -93,6 +98,24 @@ type CandidateSnapshot struct {
 	CloseFen  int64   `json:"close_fen"`
 	Mom       float64 `json:"mom"`
 	SectorMom float64 `json:"sector_mom"`
+	// Fund 阶段2 财务因子影子的 point-in-time 快照：只取公告日 <= 当日的最新一期。
+	// nil = 该票当日不可得（未观测/无公告/取数失败），不得写成 0 值记录把 unknown 压成已知。
+	Fund *FinaRecord `json:"fund,omitempty"`
+}
+
+// FinaRecord 一只票在某个时点（asOf）可见的最新一期财务指标（point-in-time 口径）。
+//
+// 取数硬约束（组长 2026-11-18 阶段2 派工）：以公告日 ann_date 判定"当时可得"，
+// 禁止拿报告期 end_date 冒充；缺失一律保持 nil（unknown），不得记 0——Tushare 对
+// 不适用的指标（如银行无毛利率）返回 null，而 0 是一个真实的数值，两者必须可分。
+// 三个指标沿用 fina_indicator 的原始百分数口径：ROE=净资产收益率%、GPM=毛利率%、
+// OrYoy=营业收入同比增长率%。
+type FinaRecord struct {
+	AnnDate string   `json:"ann_date"`         // 公告日 YYYYMMDD（PIT 的可得时点）
+	EndDate string   `json:"end_date"`         // 报告期 YYYYMMDD
+	ROE     *float64 `json:"roe,omitempty"`    // 净资产收益率（%）
+	GPM     *float64 `json:"gpm,omitempty"`    // 毛利率（%）
+	OrYoy   *float64 `json:"or_yoy,omitempty"` // 营业收入同比（%）
 }
 
 // LLMCall 一条 prompt 对一只票的回答，存成一整行 run_trace（见 store.LLMRepo）：

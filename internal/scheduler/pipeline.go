@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"jingzhe-trader/internal/dataloader"
 	"jingzhe-trader/internal/model"
 	"jingzhe-trader/internal/observability"
 	"jingzhe-trader/internal/risk"
@@ -128,6 +129,12 @@ func eveningPipeline(ctx context.Context, rc *observability.RunCtx, d Deps) erro
 	// 在弱势期选不出任何"买得起"的科技敞口。白名单 → 流动性两级，不排名，
 	// 与个股候选并入同一批交给同一个 LLM 评审。读不到数只降级，不断链。
 	cands = appendETFCandidates(ctx, rc, d, date, cands, budget)
+	// 候选代码清单只建一次：涨跌停影子与财务影子都按候选原序对齐（摘要列的前 N 只
+	// 就是漏斗前 N 只，彼此可比）。
+	codes := make([]string, 0, len(cands))
+	for _, c := range cands {
+		codes = append(codes, c.TsCode)
+	}
 	// 阶段1 涨跌停影子（无条件观测，无开关）：当日封板价格截面只读一次，供下面两处共用——
 	// 当日候选的收盘触板判定进快照载荷，上一交易日影子单的次日回收只出日志。
 	//
@@ -142,11 +149,30 @@ func eveningPipeline(ctx context.Context, rc *observability.RunCtx, d Deps) erro
 	if limitRowsErr == nil {
 		// 键必须原样带后缀（map 键是 daily_bar.ts_code）：裁掉后缀全表都会记 no_row。
 		// 顺序必须跟 cands 原序：摘要列的前 N 只就是漏斗前 N 只，这样才和板块影子可比。
-		codes := make([]string, 0, len(cands))
-		for _, c := range cands {
-			codes = append(codes, c.TsCode)
-		}
 		limitBrief = signal.LimitBrief(codes, signal.LimitDays(limitRows))
+	}
+	// 阶段2 财务因子影子（无条件观测，无开关）：只观测个股候选的 PIT 财务指标，只留痕。
+	//
+	// 只取 Kind=="" 的个股：ETF 没有财务指标口径，计进分母会把"不适用"混成 unknown。
+	// d.Dataloader 为 nil 只发生在测试里（组合根恒注入）⇒ 不观测、载荷不写 fund 键，
+	// 既有载荷形状逐字节不变。取数失败不打断整链（与 limit 观测同一纪律），
+	// 缺口只数进摘要（failed），让"取数挂了"与"这批票都没公告"可区分。
+	var fundObs *dataloader.FinaObservation
+	if d.Dataloader != nil {
+		stockCodes := make([]string, 0, len(codes))
+		for _, c := range cands {
+			if c.Kind == "" {
+				stockCodes = append(stockCodes, c.TsCode)
+			}
+		}
+		if len(stockCodes) > 0 {
+			var ferr error
+			fundObs, ferr = d.Dataloader.LatestFina(ctx, stockCodes, date)
+			if ferr != nil {
+				observability.S().Warnw("财务影子观测取数有缺口（纯观测，不断链）",
+					"date", date, "err", ferr.Error())
+			}
+		}
 	}
 	// 候选快照先于决策落库：LLM 评审失败时当日仍然要有"当时选出了谁、评分多少"，
 	// 否则归因只剩失败留痕，无法区分"没选出来"与"选了但没批"。
@@ -154,7 +180,7 @@ func eveningPipeline(ctx context.Context, rc *observability.RunCtx, d Deps) erro
 	// 板块影子摘要与快照同批落库而不是另起一行：screen:topn 是"当日选股侧到底看见了什么"
 	// 的唯一每日留痕点（每天必写、重跑覆盖、归因与 get_logs 都读它），另开一行就会出现
 	// 第二个选股留痕点，两个口径迟早漂移。摘要本身在开关关闭时恒为空串 ⇒ 载荷不写该键。
-	if err := writeScreenSnapshot(ctx, d, date, cands, rp, rep.SectorShadowBrief(), limitBrief); err != nil {
+	if err := writeScreenSnapshot(ctx, d, date, cands, rp, rep.SectorShadowBrief(), fundObs, limitBrief); err != nil {
 		observability.S().Warnw("候选快照落库失败，当日归因将缺少成分",
 			"date", date, "candidates", len(cands), "err", err.Error())
 		rc.Degrade("SCREEN_SNAPSHOT_FAILED", "候选快照落库失败："+err.Error())
@@ -278,8 +304,12 @@ func prevCalendarDate(date string) (string, error) {
 // limitBrief 是阶段1 涨跌停影子摘要（signal.LimitBrief 产出）。与上一个参数不同，它**没有开关**：
 // 正常跑完必为非空串（当日 0 触板也是"涨跌停影子 0/候选 M 只"那句），所以键缺席只有两个来源——
 // 写这行的二进制没接线，或当日截面读失败（调用点已具名 WARN）。空串只用于旧数据回放与读失败日。
+// writeScreenSnapshot 落当日候选快照。funds 是财务影子的观测结果（阶段2，纯观测）：
+// nil = 未观测（无个股候选 / Dataloader 缺席），此时载荷不写任何 fund 键、与旧形状逐字节相同；
+// 非 nil = 观测过，恒写一句 fund_brief（0/N 有值也写），与「没算过」在数据面上可分。
+// limitBrief 必须留在参数末位：接线锁（pipeline_limit_brief_wiring_test.go）按最后一个实参认它。
 func writeScreenSnapshot(ctx context.Context, d Deps, date string, cands []model.Candidate, rp risk.RiskParams,
-	sectorShadowBrief, limitBrief string) error {
+	sectorShadowBrief string, funds *dataloader.FinaObservation, limitBrief string) error {
 	snap := model.ScreenSnapshot{
 		TradeDate:     date,
 		TotalAssetFen: int64(rp.TotalAsset),
@@ -289,14 +319,28 @@ func writeScreenSnapshot(ctx context.Context, d Deps, date string, cands []model
 		SectorShadowBrief: sectorShadowBrief,
 		LimitBrief:        limitBrief,
 	}
+	if funds != nil {
+		codes := make([]string, 0, len(cands))
+		for _, c := range cands {
+			codes = append(codes, c.TsCode)
+		}
+		snap.FundBrief = screener.FinaBrief(codes, funds.ByCode, funds.Failed)
+	}
 	for _, c := range cands {
-		snap.Candidates = append(snap.Candidates, model.CandidateSnapshot{
+		cs := model.CandidateSnapshot{
 			TsCode: c.TsCode, Name: c.Name, Industry: c.Industry, Kind: c.Kind,
 			Rank: c.Rank, PoolSize: c.PoolSize, Score: c.Score,
 			Momentum: c.Factors.Momentum, Value: c.Factors.Value,
 			LowVol: c.Factors.LowVol, Liquidity: c.Factors.Liquidity,
 			CloseFen: int64(c.Close), Mom: c.Mom, SectorMom: c.SectorMom,
-		})
+		}
+		if funds != nil {
+			if rec, ok := funds.ByCode[c.TsCode]; ok {
+				// 只写取到的记录：缺键 = 该票当日不可得，宁缺勿写零值（unknown 不得压成已知）。
+				cs.Fund = &rec
+			}
+		}
+		snap.Candidates = append(snap.Candidates, cs)
 	}
 	raw, err := json.Marshal(snap)
 	if err != nil {
