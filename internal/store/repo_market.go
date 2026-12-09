@@ -210,7 +210,7 @@ func (r *MarketRepo) UpdateBarQuote(ctx context.Context, tsCode, tradeDate strin
 
 // ===================== 封板价格截面（只读，服务阶段1 的收盘封板判定）=====================
 
-// LimitRow 判"收盘封板"所需的一行价格，全部是**未复权真实价**口径。
+// LimitRow 判"收盘封板"与封板形态所需的一行价格，全部是**未复权真实价**口径。
 //
 // 为什么把 raw_close 与两列限价捆在同一个类型里、而不是让调用侧自己拼：封板判定就是
 // 真实收盘价比真实限价，两个操作数分在两条读法上必然有人拿 close（前复权）去比
@@ -218,11 +218,17 @@ func (r *MarketRepo) UpdateBarQuote(ctx context.Context, tsCode, tradeDate strin
 // `raw_close=up_limit` 命中 152 只，`close=up_limit` 只剩 2 只，等于把封板面读没。
 // 本类型**刻意没有 Close 字段**：编译面上就不给误用留路径（组长 20261123 裁定三）。
 //
-// 两列限价三态：非 nil=有值，nil=库里 NULL=unknown（含"接口给的是无涨跌幅限制的
+// open/high/low 三列服务阶段1.5 的封板形态分类（立项 2026-12-02：一字 O=H=L=涨停 /
+// 尾盘板 L<涨停；判定在 signal 侧，store 只给数据）。
+//
+// 五列价族三态一致：非 nil=有值，nil=库里 NULL=unknown（含"接口给的是无涨跌幅限制的
 // 哨兵极值"这类已在写入侧归一的情形，见 dataloader 的 upLimitFen/downLimitFen）。
 type LimitRow struct {
 	TsCode    string     `db:"ts_code"`
 	RawClose  model.Fen  `db:"raw_close"`
+	Open      *model.Fen `db:"open"`
+	High      *model.Fen `db:"high"`
+	Low       *model.Fen `db:"low"`
 	UpLimit   *model.Fen `db:"up_limit"`
 	DownLimit *model.Fen `db:"down_limit"`
 }
@@ -236,32 +242,30 @@ type LimitRow struct {
 // —— 后者一定会漏。store 只给数据不给判定，封板语义归 signal 侧的适配器。
 //
 // 指数的 5 列扩展价族永久 NULL（schema.go 口径 3），因此指数行会以"有 RawClose、
-// 两列限价 nil"的形态出现在 map 里，调用侧不必特殊处理。
+// 五列价族 nil"的形态出现在 map 里，调用侧不必特殊处理。
 func (r *MarketRepo) LimitRowsFor(ctx context.Context, tradeDate string) (map[string]LimitRow, error) {
 	var scanned []struct {
 		TsCode    string        `db:"ts_code"`
 		RawClose  model.Fen     `db:"raw_close"`
+		Open      sql.NullInt64 `db:"open"`
+		High      sql.NullInt64 `db:"high"`
+		Low       sql.NullInt64 `db:"low"`
 		UpLimit   sql.NullInt64 `db:"up_limit"`
 		DownLimit sql.NullInt64 `db:"down_limit"`
 	}
-	// 只取四列：走 idx_bar_date，且把 close 挡在 SELECT 之外（见 LimitRow 注释）。
-	const query = `SELECT ts_code, raw_close, up_limit, down_limit FROM daily_bar
+	// 只取七列：走 idx_bar_date；close（前复权）依旧挡在 SELECT 之外（见 LimitRow 注释）。
+	// open/high/low 与两列限价同批读出：形态判定要的是同一天、同一次读的价族，
+	// 分两次读就会有人把不同时点的数据拼进同一条判定。
+	const query = `SELECT ts_code, raw_close, open, high, low, up_limit, down_limit FROM daily_bar
 		WHERE trade_date = ?`
 	if err := r.rdb.SelectContext(ctx, &scanned, query, tradeDate); err != nil {
 		return nil, fmt.Errorf("读取 %s 封板价格截面失败: %w", tradeDate, err)
 	}
 	out := make(map[string]LimitRow, len(scanned))
 	for _, s := range scanned {
-		row := LimitRow{TsCode: s.TsCode, RawClose: s.RawClose}
-		if s.UpLimit.Valid {
-			f := model.Fen(s.UpLimit.Int64)
-			row.UpLimit = &f
-		}
-		if s.DownLimit.Valid {
-			f := model.Fen(s.DownLimit.Int64)
-			row.DownLimit = &f
-		}
-		out[s.TsCode] = row
+		out[s.TsCode] = LimitRow{TsCode: s.TsCode, RawClose: s.RawClose,
+			Open: nullFen(s.Open), High: nullFen(s.High), Low: nullFen(s.Low),
+			UpLimit: nullFen(s.UpLimit), DownLimit: nullFen(s.DownLimit)}
 	}
 	return out, nil
 }

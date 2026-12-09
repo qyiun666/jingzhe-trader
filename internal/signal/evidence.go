@@ -128,6 +128,7 @@ type LimitDay struct {
 	Up       model.Fen // 涨停价；≤0 = 无值
 	Down     model.Fen // 跌停价；≤0 = 无值
 	RawClose model.Fen // 判定唯一价格基准（真实收盘价）
+	Open     model.Fen // 0 = 未落库，只参与封板形态（一字 = O=H=L），不影响四态
 	High     model.Fen // 0 = 未落库，只影响封板形态，不影响四态
 	Low      model.Fen
 }
@@ -217,13 +218,19 @@ func JudgeLimitDay(px LimitDay) LimitVerdict {
 	return LimitVerdict{State: LimitTradeable}
 }
 
-// sealOf 封板形态。high==low 记一字；本仓无停牌列，全天停牌且收在档位上会被判为一字，
-// 这是阶段1 已声明的限制。
+// sealOf 封板形态。一字 = 开盘/最高/最低同一价（立项 2026-12-02 口径 O=H=L=涨停；
+// 本函数不做档位比较，"=涨停"由上方 state 分支承载）。
+//
+// open 缺失（0=未落库）时退回 high==low：合法 K 线上 open 必在 [low,high] 内，
+// H==L 已蕴含 O==H==L，不因缺一列把真一字降级。反过来 O≠H 而 H==L 只可能是
+// 脏数据（开盘竞价曾离开档位），归非一字——这是 open 列在形态判定里的唯一职责。
+//
+// 本仓无停牌列，全天停牌且收在档位上会被判为一字，这是阶段1 已声明的限制。
 func sealOf(px LimitDay) LimitSeal {
 	if px.High <= 0 || px.Low <= 0 {
 		return SealUnresolved
 	}
-	if px.High == px.Low {
+	if px.High == px.Low && (px.Open <= 0 || px.Open == px.High) {
 		return SealOneWord
 	}
 	return SealCloseOnly
@@ -374,13 +381,14 @@ func fenOrZero(p *model.Fen) model.Fen {
 // 只搬值、不补键：库里当日没有某只票的行 ⇒ 那个键在结果 map 里也不出现，摘要据此记
 // no_row；这里若给缺失的票造一个零值条目，就把「交易所没供数」压成了「档位是 0」（裁定【1】）。
 //
-// store.LimitRow 只有 ts_code/raw_close/up_limit/down_limit 四列，不带 high/low ⇒
-// 封板形态一律 unresolved：阶段1 的摘要能分「触没触板」，分不出「一字还是收盘才封」，
-// 这条限制在 11-23 handoff §四 已具名报出，要打通得由组长裁定给 LimitRow 增列。
+// 价族五列（raw_close/open/high/low/两档）同一次读进 LimitRow（2026-12-02 立项：
+// 阶段1.5 观测面扩展）。三列 OHLC 的三态在这里塌成「0=无值」，形态判定见 sealOf：
+// 齐全可判一字/非一字，缺失落 unresolved——「没读到」与「形态是一字」在载荷上永不混同。
 func LimitDays(rows map[string]store.LimitRow) map[string]LimitDay {
 	out := make(map[string]LimitDay, len(rows))
 	for code, r := range rows {
-		out[code] = LimitDay{Up: fenOrZero(r.UpLimit), Down: fenOrZero(r.DownLimit), RawClose: r.RawClose}
+		out[code] = LimitDay{Up: fenOrZero(r.UpLimit), Down: fenOrZero(r.DownLimit), RawClose: r.RawClose,
+			Open: fenOrZero(r.Open), High: fenOrZero(r.High), Low: fenOrZero(r.Low)}
 	}
 	return out
 }

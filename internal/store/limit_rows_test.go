@@ -156,3 +156,64 @@ func TestLimitRowsForUnknownAndIndexRows(t *testing.T) {
 		t.Fatalf("指数行应为 raw_close=0（指数不落真实价）、限价 nil，实得 %+v", idx)
 	}
 }
+
+// TestLimitRowsForPriceTripleTriState 锁阶段1.5 新增三列的读法口径（2026-12-02 立项：
+// LimitRow 增 open/high/low）：
+//  1. 有值 ⇒ 指针精确搬运（与两列限价同一三态约定，不经过度转换）；
+//  2. 列为 NULL ⇒ nil，不是指向 0 的指针——「没落库」不得读成「0 元」；
+//  3. 缺行语义不变：库里没有 (ts_code, trade_date) 行则键根本不存在。
+//
+// 三列与判定基准同日同一次读：形态判定（一字 O=H=L）与封板判定（raw_close vs 档位）
+// 必须来自同一根 K 线，分两次读就会拼出跨时点判定。
+func TestLimitRowsForPriceTripleTriState(t *testing.T) {
+	s := openStoreForTest(t)
+	defer s.Close()
+	ctx := context.Background()
+	rc := s.MarketRepo()
+
+	const d = "20261209"
+	// 三列齐全的一行：一字封板形态（O=H=L=涨停）。
+	if err := rc.UpsertBar(ctx, model.Bar{TsCode: "600000.SH", TradeDate: d, Close: 1100, RawClose: 1100}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rc.UpdateBarQuote(ctx, "600000.SH", d, BarQuote{
+		Open: fenp(1100), High: fenp(1100), Low: fenp(1100), UpLimit: fenp(1100), DownLimit: fenp(900),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 三列全 NULL 的一行（扩展价族未补齐的老行）。
+	if err := rc.UpsertBar(ctx, model.Bar{TsCode: "600002.SH", TradeDate: d, Close: 800, RawClose: 800}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rc.UpdateBarQuote(ctx, "600002.SH", d, BarQuote{UpLimit: fenp(880), DownLimit: fenp(720)}); err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := rc.LimitRowsFor(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := m["600000.SH"]
+	for _, c := range []struct {
+		name string
+		got  *model.Fen
+		want int64
+	}{
+		{"open", full.Open, 1100}, {"high", full.High, 1100}, {"low", full.Low, 1100},
+	} {
+		if c.got == nil || int64(*c.got) != c.want {
+			t.Errorf("%s 应为 %d 分，实得 %v", c.name, c.want, c.got)
+		}
+	}
+	none := m["600002.SH"]
+	if none.Open != nil || none.High != nil || none.Low != nil {
+		t.Fatalf("NULL 价格列必须读成 nil（unknown），实得 open=%v high=%v low=%v",
+			none.Open, none.High, none.Low)
+	}
+	if none.UpLimit == nil || int64(*none.UpLimit) != 880 {
+		t.Fatalf("同行的限价列不得受 OHLC 缺失影响：up=%v", none.UpLimit)
+	}
+	if _, ok := m["600999.SH"]; ok {
+		t.Fatal("缺行代码出现在截面里（缺失键语义被破坏）")
+	}
+}

@@ -144,6 +144,40 @@ func TestJudgeSealStates(t *testing.T) {
 	}
 }
 
+// 阶段1.5（2026-12-02 立项）：一字判据按「O=H=L=涨停」执行，open 列在形态判定里
+// 只有一个职责——否决「O≠H 而 H==L」的伪一字（开盘竞价曾离开档位，只可能是脏数据）。
+// 同时锁两条兼容/缺失纪律：
+//   - open 缺失（0=未落库）不得把真一字降级：合法 K 线上 open 必在 [low,high] 内，
+//     H==L 已蕴含 O==H==L，守卫放行；
+//   - high/low 缺失时即便 open 有值也只能 unresolved：形态不可判不等于一字。
+func TestSealOneWordJudgedByOpenHighLow(t *testing.T) {
+	up, down := fen(11.00), fen(9.00)
+	// 标准一字：O=H=L=涨停。
+	if v := JudgeLimitDay(LimitDay{Up: up, Down: down, RawClose: up, Open: up, High: up, Low: up}); v.Seal != SealOneWord {
+		t.Errorf("O=H=L=涨停应判 one_word: %+v", v)
+	}
+	// open 缺失：退回 H==L 判一字（兼容老数据/测试 fixture）。
+	if v := JudgeLimitDay(LimitDay{Up: up, Down: down, RawClose: up, High: up, Low: up}); v.Seal != SealOneWord {
+		t.Errorf("open 缺失时 H==L 仍应 one_word: %+v", v)
+	}
+	// 伪一字（脏数据）：O≠H 而 H==L ⇒ 不是一字。若实现忽略 open，这一枪变红。
+	if v := JudgeLimitDay(LimitDay{Up: up, Down: down, RawClose: up, Open: fen(10.50), High: up, Low: up}); v.Seal != SealCloseOnly {
+		t.Errorf("O≠H 的 H==L 不得判 one_word（open 未被消费？）: %+v", v)
+	}
+	// 尾盘板（立项口径 L<涨停）：O=H=涨停、盘中最低离开档位。
+	if v := JudgeLimitDay(LimitDay{Up: up, Down: down, RawClose: up, Open: up, High: up, Low: fen(10.40)}); v.Seal != SealCloseOnly {
+		t.Errorf("L<涨停应判 close_only: %+v", v)
+	}
+	// high/low 缺失：open 有值也只许 unresolved（没读到 ≠ 一字）。
+	if v := JudgeLimitDay(LimitDay{Up: up, Down: down, RawClose: up, Open: up}); v.Seal != SealUnresolved {
+		t.Errorf("缺 high/low 必须 unresolved: %+v", v)
+	}
+	// 只缺 low：同样 unresolved（H==L 判定需要两个边界都在）。
+	if v := JudgeLimitDay(LimitDay{Up: up, Down: down, RawClose: up, Open: up, High: up}); v.Seal != SealUnresolved {
+		t.Errorf("缺 low 必须 unresolved: %+v", v)
+	}
+}
+
 // 次日回收：一字涨停买不到、一字跌停卖不掉，其余按开盘价可成交；数据缺失只降级不报错。
 func TestRecoverT1(t *testing.T) {
 	up, down := fen(11.00), fen(9.00)
@@ -540,6 +574,9 @@ func TestLimitBriefProductionShapeFitsBudget(t *testing.T) {
 // nil 档位（库里 NULL）⇒ LimitDay 的「无值=0」⇒ unknown/limit_le0；有值 ⇒ 逐字不动。
 // 指数行是这条的最要紧的一支：daily_bar 里指数的两档限价永久 NULL（schema.go 口径 3），
 // 它在 map 里以「有 RawClose、两档 nil」出现，适配器只能把它判成 unknown，不得猜档位。
+//
+// 本 fixture 的 LimitRow 不带 OHLC（阶段1 形状）⇒ 形态仍 unresolved，锁的是「缺列
+// 不得默认成一字」；完整价族的形态判定见 TestLimitDaysAdapterCarriesPriceTriple。
 func TestLimitDaysAdapterPreservesTriState(t *testing.T) {
 	up, down := fen(11.00), fen(9.00)
 	rows := map[string]store.LimitRow{
@@ -554,10 +591,9 @@ func TestLimitDaysAdapterPreservesTriState(t *testing.T) {
 	if v := JudgeLimitDay(days["600001.SH"]); v.State != LimitBlockedUp || v.Anomaly {
 		t.Errorf("有档位的一支结论漂移: %+v", v)
 	}
-	// LimitRow 没有 high/low 列 ⇒ 形态一律 unresolved：阶段1 摘要能分触没触板，
-	// 分不出「一字还是收盘才封」。这条不是 bug，是 §四 具名报出的已声明限制。
+	// OHLC 未落库 ⇒ 形态 unresolved：触没触板可分，形态不可判。阶段1.5 不改变缺列语义。
 	if v := JudgeLimitDay(days["600001.SH"]); v.Seal != SealUnresolved {
-		t.Errorf("真实数据形状下封板形态只能是 unresolved: %+v", v)
+		t.Errorf("OHLC 缺失时封板形态只能是 unresolved: %+v", v)
 	}
 	for _, code := range []string{"600002.SH", "000300.SH"} {
 		if v := JudgeLimitDay(days[code]); v.State != LimitUnknown || v.Reason != ReasonLimitLE0 {
@@ -568,6 +604,40 @@ func TestLimitDaysAdapterPreservesTriState(t *testing.T) {
 		t.Errorf("nil 入参要回空 map，不得 panic，得到 %d 键", len(empty))
 	}
 }
+
+// 阶段1.5 适配器面：LimitRow 的 open/high/low 三态必须原样进 LimitDay
+// （nil ⇒ 0=无值；有值 ⇒ 逐字不动），且形态经适配器如实到达判定器：
+// 一字 fixture 判 one_word、尾盘板 fixture 判 close_only。
+func TestLimitDaysAdapterCarriesPriceTriple(t *testing.T) {
+	up, down := fen(11.00), fen(9.00)
+	oneWord := store.LimitRow{TsCode: "600001.SH", RawClose: up, UpLimit: &up, DownLimit: &down,
+		Open: &up, High: &up, Low: &up}
+	closeOnly := store.LimitRow{TsCode: "600002.SH", RawClose: up, UpLimit: &up, DownLimit: &down,
+		Open: &up, High: &up, Low: ptrFen(fen(10.40))}
+	noOHLC := store.LimitRow{TsCode: "600003.SH", RawClose: up, UpLimit: &up, DownLimit: &down}
+
+	days := LimitDays(map[string]store.LimitRow{
+		"600001.SH": oneWord, "600002.SH": closeOnly, "600003.SH": noOHLC,
+	})
+	if px := days["600001.SH"]; px.Open != up || px.High != up || px.Low != up {
+		t.Errorf("三列有值必须逐字搬运: %+v", px)
+	}
+	if v := JudgeLimitDay(days["600001.SH"]); v.Seal != SealOneWord {
+		t.Errorf("一字 fixture 经适配器后应判 one_word: %+v", v)
+	}
+	if v := JudgeLimitDay(days["600002.SH"]); v.Seal != SealCloseOnly {
+		t.Errorf("尾盘板 fixture 经适配器后应判 close_only: %+v", v)
+	}
+	if px := days["600003.SH"]; px.Open != 0 || px.High != 0 || px.Low != 0 {
+		t.Errorf("nil 三列必须塌成 0（无值），实得 %+v", px)
+	}
+	if v := JudgeLimitDay(days["600003.SH"]); v.Seal != SealUnresolved {
+		t.Errorf("三列缺失必须 unresolved: %+v", v)
+	}
+}
+
+// ptrFen 取地址助手（signal 测试里构造 store.LimitRow 三态用）。
+func ptrFen(f model.Fen) *model.Fen { return &f }
 
 // 适配器只搬值、绝不补键：库里当日没有的行，摘要必须记 no_row 而不是 limit_le0。
 // 两种 unknown 的归因完全不同（接口没供这行的数 vs 有行但没档位），这条链路锁住。
@@ -605,6 +675,53 @@ func TestLimitDaysAdapterKeepsRawCloseAsBasis(t *testing.T) {
 	}
 	if brief := LimitBrief([]string{"600001.SH"}, days); !strings.Contains(brief, "当日候选无一触板") {
 		t.Errorf("未触板的行不得进清单：%q", brief)
+	}
+}
+
+// 阶段1.5 端到端：完整价族经 LimitDays → LimitBrief 后，形态字面量必须出现在载荷句里
+// （store 读法 → 适配器 → 摘要三环在此一串；接缝任何一环丢列，这里当场变红）。
+func TestLimitBriefCarriesSealFromPriceTriple(t *testing.T) {
+	up, down := fen(11.00), fen(9.00)
+	rows := map[string]store.LimitRow{
+		"600001.SH": {TsCode: "600001.SH", RawClose: up, UpLimit: &up, DownLimit: &down,
+			Open: &up, High: &up, Low: &up},
+		"600002.SH": {TsCode: "600002.SH", RawClose: up, UpLimit: &up, DownLimit: &down,
+			Open: &up, High: &up, Low: ptrFen(fen(10.40))},
+	}
+	brief := LimitBrief([]string{"600001.SH", "600002.SH"}, LimitDays(rows))
+	if !strings.Contains(brief, "600001.SH blocked_limit_up/one_word") {
+		t.Errorf("一字形态未进载荷（哪一环把 OHLC 丢了？）: %q", brief)
+	}
+	if !strings.Contains(brief, "600002.SH blocked_limit_up/close_only") {
+		t.Errorf("尾盘板形态未进载荷: %q", brief)
+	}
+	if !strings.HasPrefix(brief, "涨跌停影子 2/候选 2 只（拦买 2、拦卖 0、判定未知 0") {
+		t.Errorf("计数不对: %q", brief)
+	}
+}
+
+// 阶段1.5 长度上界复核：形态接入后最长条目组合（9 字符代码 + blocked_limit_down/
+// close_only 28 字符 + 8 字符价格）列满 10 条仍须 ≤600 字符。与
+// TestLimitBriefProductionShapeFitsBudget 同型：那条锁形态接入前的形状，这条锁接入后；
+// 两条都写死 10/600，预算一旦被抬高一枪即红。
+func TestLimitBriefProductionShapeWithSealsFitsBudget(t *testing.T) {
+	var codes []string
+	rows := map[string]LimitDay{}
+	for i := 0; i < 10; i++ {
+		code := fmt.Sprintf("60%04d.SZ", i)
+		codes = append(codes, code)
+		// 尾盘板跌停：close=down、high>low ⇒ blocked_limit_down/close_only（最长状态+最长形态）。
+		rows[code] = LimitDay{Up: fen(1357.99), Down: fen(1234.56), RawClose: fen(1234.56),
+			Open: fen(1250.00), High: fen(1250.01), Low: fen(1230.00)}
+	}
+	got := LimitBrief(codes, rows)
+	n := utf8.RuneCountInString(got)
+	t.Logf("形态接入后生产形态实测：列满 10 条 = %d 字符（上限 600）", n)
+	if n > 600 {
+		t.Errorf("生产形态撞上限，预算需报组长重议：%d 字符", n)
+	}
+	if strings.Count(got, "blocked_limit_down/close_only") != 10 {
+		t.Errorf("应能列满 10 条: %q", got)
 	}
 }
 
