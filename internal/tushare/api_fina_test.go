@@ -2,8 +2,42 @@ package tushare
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
+
+// stubServer 按 api_name 回放固定响应，并记录收到的请求（参数与 fields 都断言：
+// 财务接口只传 period 会被服务端拒成 50101，静默空数据比报错更难发现）。
+type stubServer struct {
+	srv       *httptest.Server
+	requests  []tushareRequest
+	responses map[string]*tushareData
+}
+
+func newStubServer(t *testing.T, responses map[string]*tushareData) *stubServer {
+	t.Helper()
+	st := &stubServer{responses: responses}
+	st.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req tushareRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("解析请求失败: %v", err)
+		}
+		st.requests = append(st.requests, req)
+		data, ok := responses[req.API]
+		if !ok {
+			data = &tushareData{Fields: []string{}, Items: [][]interface{}{}}
+		}
+		_ = json.NewEncoder(w).Encode(tushareResponse{Code: 0, Msg: "ok", Data: data})
+	}))
+	t.Cleanup(st.srv.Close)
+	return st
+}
+
+func (s *stubServer) client() *Client {
+	return NewClient("tok", s.srv.URL, 2000)
+}
 
 // TestFinaIndicatorRequestAndNullableDecode 钉住两件事：
 //

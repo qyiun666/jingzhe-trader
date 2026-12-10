@@ -101,7 +101,7 @@ func BuildRuntime(ctx context.Context, st *store.Store, cfg *config.Config) (*Ru
 		Dataloader: dataloader.New(st, tcli),
 		Freshness:  dataloader.NewFreshnessGate(st, cfg.GetInt("screen.min_bar_rows"), screener.BarWindow()),
 		Screener:   screener.New(st, FilterConfigOf(cfg), cfg.GetString("screen.factor_mode")),
-		Signal: signal.NewService(st, ledger, scheduler.MarketGateOf(cfg), scheduler.ETFUniverseOf(cfg),
+		Signal: signal.NewService(st, ledger, scheduler.MarketGateOf(cfg), nil,
 			scheduler.RankOutPolicyOf(cfg)).WithWeakExit(scheduler.WeakExitPolicyOf(cfg)),
 		Decider:    decider,
 		Ledger:     ledger,
@@ -349,9 +349,6 @@ func validateEnums(cfg *config.Config) error {
 			return fmt.Errorf("screen.max_per_industry=%q 非法（合法 0..10，0=关闭）", raw)
 		}
 	}
-	if err := validateETF(cfg); err != nil {
-		return err
-	}
 	// 触发时刻拼错时调度器只在每次 tick 记一条日志、整天不跑这个任务；装配期直接拒绝。
 	for _, key := range []string{"scheduler.morning", "scheduler.pipeline", "scheduler.mail_pending", "scheduler.report"} {
 		for _, hm := range strings.Split(cfg.GetString(key), ",") {
@@ -464,49 +461,4 @@ func MailConfigOf(cfg *config.Config) notify.MailConfig {
 		},
 		To: to,
 	}
-}
-
-// ETFWhitelistCodes 解析 screen.etf_whitelist 的代码列（格式 code[:name[:track]]）。
-//
-// 切分规则只有一份，长在 screener 那边（分隔符集合、三段式、裸六位代码补交易所后缀、
-// 大小写归一与去重）：漏斗侧与同步侧读到不同的代码集时，症状是"日线明明同步了
-// 却整天窗口日线不足"，是最难归因的一类。依赖方向是 app → screener（组合根本来就
-// 依赖选股包），不构成环。这里保留 error 返回值，是为了让 run task etf 这类
-// 动手前先校验的调用方把非法配置当场喊停。
-func ETFWhitelistCodes(raw string) ([]string, error) {
-	if err := screener.ValidateETFWhitelist(raw, false); err != nil {
-		return nil, err
-	}
-	return screener.ETFWhitelistCodes(raw), nil
-}
-
-// validateETF ETF 补口的装配期校验。
-//
-// 空串按 KeySpec 默认值处理（关 / 2.0 亿）：那是"键还没落库"的形态，不是坏值——
-// 真实运行期由 config.Load 兜默认，只有手工拼装 Config 的测试与旧库会走到这里。
-// 一旦显式写了值，就必须严格：非法布尔、非正阈值、代码格式错、重复代码统统拒绝启动，
-// 因为 ETF 这条链的失败形态是"静默 0 候选"（代码写错时 fund_daily 只返回空），
-// 那种错在运行期永远看不见，只能在启动那一下拦。
-//
-// 只在总闸打开时严格要求白名单可用：关掉时（默认）这是一份"还没启用的配置"，
-// 里面缺个名称不该让今天的服务起不来；打开时缺名称就意味着待发的那张指令单上
-// 标的名称是空的——那必须拒绝启动，而不是运行期悄悄少一只候选。
-// 白名单那一段的严格判据与选股侧共用同一份实现（screener.ValidateETFWhitelist）。
-func validateETF(cfg *config.Config) error {
-	rawEnabled := strings.TrimSpace(cfg.GetString("screen.etf_enabled"))
-	enabled := false
-	if rawEnabled != "" {
-		v, err := strconv.ParseBool(rawEnabled)
-		if err != nil {
-			return fmt.Errorf("screen.etf_enabled=%q 不是布尔值（可选 true|false）", rawEnabled)
-		}
-		enabled = v
-	}
-	if raw := strings.TrimSpace(cfg.GetString("screen.etf_min_avg_amount_yi")); raw != "" {
-		v, err := strconv.ParseFloat(raw, 64)
-		if err != nil || v <= 0 {
-			return fmt.Errorf("screen.etf_min_avg_amount_yi=%q 非法（须为正数，单位亿元；设 0 等于取消流动性这一级）", raw)
-		}
-	}
-	return screener.ValidateETFWhitelist(cfg.GetString("screen.etf_whitelist"), enabled)
 }

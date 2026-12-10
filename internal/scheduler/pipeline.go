@@ -125,10 +125,6 @@ func eveningPipeline(ctx context.Context, rc *observability.RunCtx, d Deps) erro
 		d.raiseWeakTrace(ctx, date, note)
 		observability.S().Infow("弱势试探模式", "date", date, "note", note)
 	}
-	// ETF 补口（弱势试探期专属）：科技类个股一手就超过试探单票上限，光靠个股漏斗
-	// 在弱势期选不出任何"买得起"的科技敞口。白名单 → 流动性两级，不排名，
-	// 与个股候选并入同一批交给同一个 LLM 评审。读不到数只降级，不断链。
-	cands = appendETFCandidates(ctx, rc, d, date, cands, budget)
 	// 候选代码清单只建一次：涨跌停影子与财务影子都按候选原序对齐（摘要列的前 N 只
 	// 就是漏斗前 N 只，彼此可比）。
 	codes := make([]string, 0, len(cands))
@@ -292,7 +288,7 @@ func prevCalendarDate(date string) (string, error) {
 	return t.AddDate(0, 0, -1).Format("20060102"), nil
 }
 
-// writeScreenSnapshot 把进入决策链的整批候选（含 ETF 补口）写成 screen:topn 一行。
+// writeScreenSnapshot 把进入决策链的整批候选写成 screen:topn 一行。
 //
 // 只写归因需要的字段：代码、评分、因子、行业、收盘价与当晚资金口径。
 // 失败不阻断交易（诊断缺行不能反过来让当日无单），但必须降级留痕。
@@ -402,55 +398,12 @@ func syncTodayBars(ctx context.Context, rc *observability.RunCtx, d Deps, date s
 	if err := d.Dataloader.SyncDaily(ctx, date, d.Screener.SyncBackDays()); err != nil {
 		return err
 	}
-	// ETF 补口挂在个股日线之后、同一交易日、同一条幂等写入路径：开不开由总闸决定，
-	// 关掉时这一段一行都不执行（部署当日零行为变化）。
-	d.syncETFBars(ctx, rc, date)
 	n, err := d.Store.MarketRepo().CountBar(ctx, date)
 	if err != nil {
 		return fmt.Errorf("核对日线行数失败: %w", err)
 	}
 	rc.Actual("daily_bar", n)
 	return nil
-}
-
-// syncETFBars ETF 补口的当日同步（screen.etf_enabled=false 时整段不执行）。
-//
-// 刻意"只降级不中止"：这条链是为了补"弱势期个股链选不出可负担科技标的"这个缺口，
-// 不是主链。fund_daily/fund_adj 某天没发布或被限流时，正确反应是当日少一个候选来源
-// （选股侧会因"窗口日线不足/当日无报价"把它剔掉并把原因写进 Notes），
-// 而不是把整条 evening_pipeline 一起掐掉——个股候选不该为 ETF 的可用性陪葬。
-func (d Deps) syncETFBars(ctx context.Context, rc *observability.RunCtx, date string) {
-	raw := d.Config.GetString("screen.etf_enabled")
-	enabled, err := strconv.ParseBool(strings.TrimSpace(raw))
-	if err != nil || !enabled {
-		return // 非法值在装配期已被 validateETF 拦下；这里兜的是键缺失的旧库
-	}
-	codes := etfCodesOf(d.Config)
-	if len(codes) == 0 {
-		d.raiseW(rc, "ETF_POOL_EMPTY", "ETF 已启用但白名单解析不出代码", "检查 screen.etf_whitelist")
-		return
-	}
-	rc.Declare("rows", "etf_bar", 0)
-	n, err := d.Dataloader.SyncETF(ctx, date, codes)
-	rc.Actual("etf_bar", n)
-	if err != nil {
-		d.raiseW(rc, "ETF_SYNC", "ETF 日线同步降级（不中止当日链路）", err.Error())
-		return
-	}
-	observability.S().Infow("ETF 日线同步完成", "date", date, "codes", len(codes), "rows", n)
-}
-
-// etfCodesOf 从 ETF 白名单取代码列（同步侧只需要代码）。
-//
-// 与 MarketGateOf 同一条兜底口径：装配期的 validateETF 已经把非法值拦在启动之外，
-// 这里的宽容解析只为"键缺失的旧库"和"运行期被人改坏"这两条路径留出降级空间。
-//
-// 解析本身收拢到 screener 那一份（ETFWhitelistCodes）：分隔符集合、code:name:track
-// 三段式、裸六位代码补交易所后缀、大小写与去重都在那里。同步侧与漏斗侧必须读到
-// 同一串代码 —— 两处各自 split 迟早漂移，而漂移的症状是"日线明明同步了却整天
-// 窗口日线不足"，是最难归因的一类。依赖方向是 app/scheduler → screener，不构成环。
-func etfCodesOf(cfg ConfigReader) []string {
-	return screener.ETFWhitelistCodes(cfg.GetString("screen.etf_whitelist"))
 }
 
 // gateFreshness 数据新鲜度门禁。不新鲜返回 error → 整链中止，当日不出任何指令。
@@ -767,7 +720,7 @@ func buildTickets(ctx context.Context, rc *observability.RunCtx, d Deps, date st
 	// 空 band 是"无榜"不是"跌出"：本轮规则 4 不判定，关闸日由规则 5 兜底。
 	// 单独落一条降级，避免"当天没卖"与"规则没跑"在 run_trace 里看起来一样。
 	if rep.RankBandEmpty {
-		rc.Degrade("RANK_BAND_EMPTY", "当日无有效个股排名保留带（空池/仅 ETF），规则4本轮不适用")
+		rc.Degrade("RANK_BAND_EMPTY", "当日无有效个股排名保留带（空池），规则4本轮不适用")
 	}
 	rc.Declare("rows", "pending_tickets", 0) // 期望 0：评审后决定都不买是正常结果，不是缺产出
 	rc.Actual("pending_tickets", rep.Tickets)
