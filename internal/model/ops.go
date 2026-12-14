@@ -80,6 +80,12 @@ type ScreenSnapshot struct {
 	// 全 unknown 也写「财务影子 0/N 有值」，与「没算过」在数据面上可区分。
 	// 与 limit_brief 同一纪律：纯观测，不改候选与任何决策。
 	FundBrief string `json:"fund_brief,omitempty"`
+	// FundRankBrief 财务影子排名的摘要（screener.FundRank.Brief 产出，阶段3 影子打分）。
+	// 三态与 fund_brief 同款：未观测 ⇒ 键不出现；观测过 ⇒ 恒非空（可评分 0 只也写
+	// 「财务影子排名 可评分 0/N…」）。排名口径 ex-ante 预注册、观察期不改：
+	// 三项齐全才参与（complete-case）、单指标日内百分位等权平均、同分按 ts_code 升序。
+	// 纯观测：候选、评分与指令单不受影响；排名可由 candidates 的 fund 字段按同一公式重算。
+	FundRankBrief string `json:"fund_rank_brief,omitempty"`
 }
 
 // CandidateSnapshot 单只候选的快照。

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -186,6 +187,13 @@ func eveningPipeline(ctx context.Context, rc *observability.RunCtx, d Deps) erro
 			observability.S().Warnw("T+1 影子回收未完成（纯观测，不断链）", "date", date, "err", err.Error())
 		}
 	}
+	if limitRowsErr == nil {
+		// 阶段3：财务影子排名的 T+1/T+5 回收。出场价与 T1回收 同源（当日 raw_close 截面），
+		// 读失败时二者一起缺席，不发生"一边有回收一边没有"的半套口径。
+		if err := recoverFundShadow(ctx, d, date, limitRows); err != nil {
+			observability.S().Warnw("财务影子前瞻回收未完成（纯观测，不断链）", "date", date, "err", err.Error())
+		}
+	}
 	if err := buildTickets(ctx, rc, d, date, cands, watch, rp); err != nil {
 		return fmt.Errorf("④ 买卖决策: %w", err)
 	}
@@ -266,6 +274,143 @@ func recoverT1Shadow(ctx context.Context, d Deps, date string, todayLimits map[s
 	return nil
 }
 
+// ===================== 阶段3 财务影子排名的前瞻回收（T+1/T+5）=====================
+
+// fundRecoverLags 回收的两个前瞻窗口（**有快照的交易日**计数，见 recoverFundShadow）。
+var fundRecoverLags = []int{1, 5}
+
+// fundRecoverLookbackDays 回看自然日数：覆盖 5 个交易日 + 周末/长假余量。
+const fundRecoverLookbackDays = 20
+
+// fundShadowStat 单个前瞻窗口的回收结论（纯计算产物，日志行由调用方打）。
+type fundShadowStat struct {
+	Lag          int
+	SnapDate     string // 回看窗内快照数不足 lag 时为空串
+	Candidates   int
+	Participants int
+	K            int
+	ShadowN      int     // 影子集合里有价可回收的只数
+	FunnelN      int     // 漏斗集合里有价可回收的只数
+	ShadowRetPct float64 // 等权平均理论收益（百分数，raw_close 口径）
+	FunnelRetPct float64
+	DiffPct      float64
+}
+
+// recoverFundShadow T+1/T+5 财务影子排名回收：对历史快照重算影子排名，
+// 用 raw_close 口径算等权理论收益，与漏斗前 K 只对比，只出日志不落库。
+//
+// 纯观测（与 T1回收 同一纪律）：不加 subject、不进载荷、不落库、不加配置键。
+// 回收对象取「严格早于当日的第 N 个 screen:topn 快照」——按有快照的交易日计数
+// （缺快照日不占位、不按自然日倒推）；影子排名用载荷里的 fund 字段按预注册公式
+// 重算，观察日与回收日同一口径。入场价=快照日 raw_close、出场价=当日 raw_close：
+// 两端同口径、同一张 daily_bar，不用前复权 close（跨日因子漂移会把收益算歪）。
+// 任一端缺价（停牌/未同步）的票不参与均值只计数；n=0 时收益记 0（计数让 0 可判读）。
+// 理论收益不含费用与滑点：本阶段只比排名质量，费用判据按"现算 + 滑点单列"另行处理。
+func recoverFundShadow(ctx context.Context, d Deps, date string, todayLimits map[string]store.LimitRow) error {
+	stats, firstErr := fundShadowStats(ctx, d, date, todayLimits)
+	for _, s := range stats {
+		observability.S().Infow("财务影子回收", "lag", s.Lag, "snap_date", s.SnapDate,
+			"candidates", s.Candidates, "participants", s.Participants, "k", s.K,
+			"shadow_n", s.ShadowN, "funnel_n", s.FunnelN,
+			"shadow_ret_pct", s.ShadowRetPct, "funnel_ret_pct", s.FunnelRetPct, "diff_pct", s.DiffPct)
+	}
+	return firstErr
+}
+
+// fundShadowStats 回收的计算段（与日志分离，便于用例直接断言数值）。
+func fundShadowStats(ctx context.Context, d Deps, date string, todayLimits map[string]store.LimitRow) ([]fundShadowStat, error) {
+	from, err := shiftYMD(date, -fundRecoverLookbackDays)
+	if err != nil {
+		return nil, err
+	}
+	to, err := shiftYMD(date, -1)
+	if err != nil {
+		return nil, err
+	}
+	snaps, err := d.Store.TraceRepo().ListScreenTopN(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	dates := make([]string, 0, len(snaps))
+	for dt := range snaps {
+		dates = append(dates, dt)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(dates)))
+	stats := make([]fundShadowStat, 0, len(fundRecoverLags))
+	var firstErr error
+	for _, lag := range fundRecoverLags {
+		stat := fundShadowStat{Lag: lag}
+		if lag <= len(dates) {
+			sd := dates[lag-1]
+			stat.SnapDate = sd
+			entry, err := d.Store.MarketRepo().LimitRowsFor(ctx, sd)
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+			} else {
+				stat = fundShadowOne(snaps[sd], sd, lag, entry, todayLimits)
+			}
+		}
+		stats = append(stats, stat)
+	}
+	return stats, firstErr
+}
+
+// fundShadowOne 单个快照的回收核算：影子前 K vs 漏斗前 K（候选载荷原序）。
+// 可评分不足 2 只时不出对比（K=0，两集合都为空，n=0 可判读）。
+func fundShadowOne(snap model.ScreenSnapshot, snapDate string, lag int,
+	entry, exit map[string]store.LimitRow) fundShadowStat {
+	stat := fundShadowStat{Lag: lag, SnapDate: snapDate, Candidates: len(snap.Candidates)}
+	rank := screener.RankSnapshotFunds(snap.Candidates)
+	stat.Participants = rank.Participants
+	if rank.Participants < 2 {
+		return stat
+	}
+	stat.K = rank.K
+	shadow := make([]string, 0, rank.K)
+	for _, it := range rank.Top {
+		shadow = append(shadow, it.Code)
+	}
+	funnel := make([]string, 0, rank.K)
+	for i := 0; i < rank.K && i < len(snap.Candidates); i++ {
+		funnel = append(funnel, snap.Candidates[i].TsCode)
+	}
+	stat.ShadowN, stat.ShadowRetPct = rawReturnAvg(shadow, entry, exit)
+	stat.FunnelN, stat.FunnelRetPct = rawReturnAvg(funnel, entry, exit)
+	stat.DiffPct = stat.ShadowRetPct - stat.FunnelRetPct
+	return stat
+}
+
+// rawReturnAvg 等权平均理论收益（百分数）：任一端缺价（无行或 raw_close<=0）的票
+// 不参与均值，只落出 n——"n=0"是唯一能说明 0 收益来自没样本的字段。
+func rawReturnAvg(codes []string, entry, exit map[string]store.LimitRow) (int, float64) {
+	var n int
+	var sum float64
+	for _, code := range codes {
+		e, okE := entry[code]
+		x, okX := exit[code]
+		if !okE || !okX || e.RawClose <= 0 || x.RawClose <= 0 {
+			continue
+		}
+		sum += (float64(x.RawClose) - float64(e.RawClose)) / float64(e.RawClose) * 100
+		n++
+	}
+	if n == 0 {
+		return 0, 0
+	}
+	return n, sum / float64(n)
+}
+
+// shiftYMD 日期加减自然日（YYYYMMDD）。
+func shiftYMD(date string, days int) (string, error) {
+	t, err := time.Parse("20060102", date)
+	if err != nil {
+		return "", fmt.Errorf("日期 %s 不是 YYYYMMDD: %w", date, err)
+	}
+	return t.AddDate(0, 0, days).Format("20060102"), nil
+}
+
 // fenOf 把 store 读法的三态指针（nil=库里 NULL=unknown）收成 signal 侧的零值表示。
 //
 // 塌成 0 这件事只能发生在**消费侧边界**，不能提前发生在上层，否则库里"NULL"与"0 元"就分不开了：
@@ -300,9 +445,10 @@ func prevCalendarDate(date string) (string, error) {
 // limitBrief 是阶段1 涨跌停影子摘要（signal.LimitBrief 产出）。与上一个参数不同，它**没有开关**：
 // 正常跑完必为非空串（当日 0 触板也是"涨跌停影子 0/候选 M 只"那句），所以键缺席只有两个来源——
 // 写这行的二进制没接线，或当日截面读失败（调用点已具名 WARN）。空串只用于旧数据回放与读失败日。
-// writeScreenSnapshot 落当日候选快照。funds 是财务影子的观测结果（阶段2，纯观测）：
+// writeScreenSnapshot 落当日候选快照。funds 是财务影子的观测结果（阶段2/3，纯观测）：
 // nil = 未观测（无个股候选 / Dataloader 缺席），此时载荷不写任何 fund 键、与旧形状逐字节相同；
-// 非 nil = 观测过，恒写一句 fund_brief（0/N 有值也写），与「没算过」在数据面上可分。
+// 非 nil = 观测过，恒写 fund_brief 与 fund_rank_brief 两句（0/N 也写），与「没算过」在数据面上可分。
+// 两个键按此序追加在载荷末尾：接力重建（去掉尾部键后与未观测载荷逐字节相同）是验收硬项。
 // limitBrief 必须留在参数末位：接线锁（pipeline_limit_brief_wiring_test.go）按最后一个实参认它。
 func writeScreenSnapshot(ctx context.Context, d Deps, date string, cands []model.Candidate, rp risk.RiskParams,
 	sectorShadowBrief string, funds *dataloader.FinaObservation, limitBrief string) error {
@@ -315,12 +461,13 @@ func writeScreenSnapshot(ctx context.Context, d Deps, date string, cands []model
 		SectorShadowBrief: sectorShadowBrief,
 		LimitBrief:        limitBrief,
 	}
+	var fundRank screener.FundRank
 	if funds != nil {
-		codes := make([]string, 0, len(cands))
-		for _, c := range cands {
-			codes = append(codes, c.TsCode)
-		}
+		codes := candidateCodes(cands)
 		snap.FundBrief = screener.FinaBrief(codes, funds.ByCode, funds.Failed)
+		// 阶段3 影子打分排名：与 fund_brief 同一份观测、同一份候选原序，只附加不改动。
+		fundRank = screener.RankFunds(codes, funds.ByCode, funds.Failed)
+		snap.FundRankBrief = fundRank.Brief()
 	}
 	for _, c := range cands {
 		cs := model.CandidateSnapshot{
@@ -348,7 +495,27 @@ func writeScreenSnapshot(ctx context.Context, d Deps, date string, cands []model
 	}); err != nil {
 		return err
 	}
+	if funds != nil {
+		// 影子排名的一次一行日志：与载荷同一份计算结果，不重新算第二遍（两处口径会漂移）。
+		top := make([]string, 0, len(fundRank.Top))
+		for _, it := range fundRank.Top {
+			top = append(top, it.Code)
+		}
+		observability.S().Infow("财务影子排名", "date", date,
+			"participants", fundRank.Participants, "partial", fundRank.Partial,
+			"unknown", fundRank.Unknown, "failed", fundRank.Failed,
+			"k", fundRank.K, "overlap", fundRank.Overlap, "shadow_top", strings.Join(top, ","))
+	}
 	return nil
+}
+
+// candidateCodes 候选原序的代码清单（摘要与影子排名共用同一份顺序，不各建一份）。
+func candidateCodes(cands []model.Candidate) []string {
+	codes := make([]string, 0, len(cands))
+	for _, c := range cands {
+		codes = append(codes, c.TsCode)
+	}
+	return codes
 }
 
 // raiseHighWatermarks 用当日收盘价抬升每个持仓的期间最高价（只升不降）。

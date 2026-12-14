@@ -85,14 +85,32 @@ func TestWriteScreenSnapshotFinaTriState(t *testing.T) {
 	if !strings.Contains(zeroBrief, "0/2 有值") || strings.Contains(zeroBrief, "0.00%") {
 		t.Errorf("② 摘要须报 0/2 且不得把 unknown 按 0 计: %q", zeroBrief)
 	}
-	// ② 的候选与 ① 完全同形（没有记录就不该有 fund 字段），且 fund_brief 排在最后：
-	// 把 ② 末尾的 fund_brief 段切掉后必须与 ① 逐字节相同。
+	// ② 的候选与 ① 完全同形（没有记录就不该有 fund 字段），且两个观测键按序追加在末尾：
+	// 把 ② 末尾的 fund_brief / fund_rank_brief 段切掉后必须与 ① 逐字节相同。
+	// 用「未观测载荷 + 两个尾部键」重建期望字节：既钉键序（fund_brief 在前），
+	// 也钉其余内容（含 candidates）逐字节未动。
 	if strings.Contains(zero, `"fund":`) {
 		t.Errorf("② 无记录时候选不得带 fund 字段: %s", zero)
 	}
-	head, _, found := strings.Cut(zero, `,"fund_brief":`)
-	if !found || head+"}" != off {
-		t.Errorf("② 既有内容被改动（应只在末尾追加 fund_brief）:\n①=%s\n②=%s", off, zero)
+	var zeroKeys map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(zero), &zeroKeys); err != nil {
+		t.Fatalf("② 载荷解析失败: %v", err)
+	}
+	rankRaw, hasRank := zeroKeys["fund_rank_brief"]
+	if !hasRank {
+		t.Fatalf("② 缺 fund_rank_brief 键（观测过就必须自证）: %s", zero)
+	}
+	var rankBrief string
+	if err := json.Unmarshal(rankRaw, &rankBrief); err != nil {
+		t.Fatalf("解析 ② 排名摘要失败: %v", err)
+	}
+	if !strings.Contains(rankBrief, "可评分 0/2") || !strings.Contains(rankBrief, "不排名") {
+		t.Errorf("② 排名摘要须报可评分 0/2 且不排名: %q", rankBrief)
+	}
+	expect := off[:len(off)-1] + `,"fund_brief":` + string(zeroKeys["fund_brief"]) +
+		`,"fund_rank_brief":` + string(rankRaw) + `}`
+	if zero != expect {
+		t.Errorf("② 既有内容被改动（应只在末尾按序追加 fund_brief、fund_rank_brief）:\n实际=%s\n期望=%s", zero, expect)
 	}
 
 	// ③ 有记录：候选带 fund，nil 指标省略，摘要带中位数。
@@ -111,6 +129,10 @@ func TestWriteScreenSnapshotFinaTriState(t *testing.T) {
 	}
 	if snap.FundBrief == zeroBrief {
 		t.Error("② 与 ③ 摘要相同，0 有值与有记录不可分")
+	}
+	// ③ 的财务记录缺 GPM ⇒ 缺指标，不得参与影子排名（complete-case 预注册口径）。
+	if !strings.Contains(snap.FundRankBrief, "可评分 0/2") || !strings.Contains(snap.FundRankBrief, "缺指标 1、unknown 1") {
+		t.Errorf("③ 缺任一指标不得参与排名: %q", snap.FundRankBrief)
 	}
 	if len(snap.Candidates) != 2 {
 		t.Fatalf("候选数 %d", len(snap.Candidates))
