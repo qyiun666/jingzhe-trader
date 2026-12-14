@@ -21,33 +21,19 @@ type Service struct {
 	st       *store.Store
 	ledger   *ticket.Ledger // 现金/资产的唯一口径（含组合同步的现金锚点）
 	gate     store.MarketGate
-	etf      ETFUniverse   // 白名单认定的场内 ETF（豁免规则 4 + 显示名兜底）
 	rankOut  RankOutPolicy // 规则 4 的持有期口径（缓冲带深度按当日保留带在 sellDecisions 里补）
 	weakExit WeakExitPolicy
 }
-
-// ETFUniverse 白名单声明的场内 ETF：ts_code → 人工复核过的显示名。
-//
-// 两个用途都关系到钱，不能靠代码前缀猜：
-//  1. 卖出规则 4（排名淘汰）对它跳过 —— ETF 候选只在弱势试探期存在且不排名，
-//     按个股口径"跌出榜单就卖"会在恢复开闸当晚无条件清掉 ETF 仓位。
-//  2. 指令单显示名兜底 —— 名称原先只能从 stock_basic 取，取不到就是整链 error；
-//     ETF 是白名单自带名字的补口品种，缺行不该让一张止损单发不出去。
-type ETFUniverse map[string]string
 
 // NewService 构造决策服务。gate 决定卖出规则 5（大盘恶化）是否参与判定、
 // 用多深的均线——必须与买入漏斗吃的是同一份配置，否则会出现
 // "买入放行了、持仓当晚被大盘恶化规则清光"这种左右互搏。
 //
-// etf 传 screen.etf_whitelist 的解析结果（与 ETF 漏斗共用同一份配置，见
-// scheduler.ETFOptionsOf）。按白名单而不是按 etf_enabled 生效：关闸买入不等于
-// 手里没有 ETF，试探期买到的仓位在停闸之后仍要按正确的规则退出。
-//
 // rankOut 传 signal.rank_out_* 的解析结果（规则 4 最小持有期）。缓冲带深度不在此
 // 结构里定死——它随当日排名保留带（Generate 的 watch 参数）变化，判定现场补齐。
-func NewService(st *store.Store, ledger *ticket.Ledger, gate store.MarketGate, etf ETFUniverse,
+func NewService(st *store.Store, ledger *ticket.Ledger, gate store.MarketGate,
 	rankOut RankOutPolicy) *Service {
-	return &Service{st: st, ledger: ledger, gate: gate, etf: etf, rankOut: rankOut}
+	return &Service{st: st, ledger: ledger, gate: gate, rankOut: rankOut}
 }
 
 // WithWeakExit 注入弱势期减仓口径（signal.weak_exit_*）。未注入 = 关闭，
@@ -63,28 +49,11 @@ func (s *Service) weakExitActive() bool {
 	return !s.gate.Enabled && s.weakExit.Enabled
 }
 
-// isETF 判定代码是否由白名单声明为场内 ETF。
-func (s *Service) isETF(code string) bool {
-	_, ok := s.etf[code]
-	return ok
-}
-
-// SellName 补卖出指令单的显示名：优先取 stock_basic，缺失时回落到白名单名称。
-//
-// 个股沿用原口径（取不到就是错误：说明数据链没跑，必须出声）；只对白名单内的
-// ETF 回落，因为它的名字本来就是配置里人工复核过的一手信息，不存在"数据没到"
-// 的问题。盘中 M3 与收盘决策共用这一个实现，两条退出路径的名称口径不会漂移。
+// SellName 补卖出指令单的显示名：名称一律取 stock_basic；
+// 取不到就是错误（说明数据链没跑，必须出声）。
+// 盘中 M3 与收盘决策共用这一个实现，两条退出路径的名称口径不会漂移。
 func (s *Service) SellName(ctx context.Context, code string) (string, error) {
-	nm, err := s.st.ScreenRepo().StockName(ctx, code)
-	if err == nil {
-		return nm, nil
-	}
-	if alt := s.etf[code]; alt != "" {
-		observability.S().Infow("持仓名称取自 ETF 白名单（stock_basic 无此行）",
-			"ts_code", code, "name", alt, "err", err.Error())
-		return alt, nil
-	}
-	return "", err
+	return s.st.ScreenRepo().StockName(ctx, code)
 }
 
 // Rejection 风控否决记录（回显给调用方并写日志；禁静默丢弃，D1）。
@@ -108,7 +77,7 @@ type Report struct {
 	Rejections  []Rejection
 	Notes       []string
 	Empty       bool // 候选池为空（选股阶段已告警，此处不重复）
-	// RankBandEmpty 当日没有有效的个股排名保留带（候选池为空，或 band 里只有 ETF）。
+	// RankBandEmpty 当日没有有效的个股排名保留带（候选池为空）。
 	// 规则 4 的"未进榜"以 band 存在为前提；空 band 时本轮不判定排名淘汰，
 	// 关闸日交给规则 5。调用方据此落 RANK_BAND_EMPTY 降级，避免把"无榜"读成"跌出"。
 	RankBandEmpty bool
@@ -122,7 +91,6 @@ type buyProposal struct {
 	sig      model.Signal
 	want     model.Fen
 	industry string
-	isETF    bool
 }
 
 // Generate 执行决策主流程：① 读行情窗口与持仓 → ② 卖出决策（规则）→ ③ 买入决策（LLM）→ ④ 写指令单。
@@ -210,11 +178,6 @@ func (s *Service) sellDecisions(ctx context.Context, tradeDate string, cands, wa
 	}
 	inTopN := make(map[string]bool, len(band))
 	for _, c := range band {
-		if c.IsETF() {
-			// ETF 候选不排名，不能充当个股的 band；把 ETF 放进 inTopN 会让
-			// "当日只有 ETF 候选"看起来像"个股都在榜外"，从而误触发规则 4。
-			continue
-		}
 		inTopN[c.TsCode] = true
 	}
 	noBand := len(inTopN) == 0
@@ -261,20 +224,20 @@ func (s *Service) sellDecisions(ctx context.Context, tradeDate string, cands, wa
 			// 否则"门槛关了但规则 5 还在清仓"就是左右互搏。
 			MarketBad:    s.gate.Enabled && idx.bad(),
 			IndexBelowMA: idx.bad(), IndexRet5: idx.ret5, WeakExit: weakExit,
-			IsETF: s.isETF(pos.TsCode), DaysHeld: held, RankOut: ro,
+			DaysHeld: held, RankOut: ro,
 		}
 		// 持有期保护挡掉了一次本会触发的淘汰：必须留痕（与"禁静默丢弃"同一纪律），
 		// 否则"为什么这只没卖"只能靠翻日历反推。判定条件与 evalRankOut 的保护分支同构。
 		// 空 band 时没有"未进榜"这回事（规则 4 整体不适用），不写这条豁免说明，
 		// 否则会和 RANK_BAND_EMPTY 一起让人误以为规则 4 跑过、只是被保护了。
-		if !noBand && !h.InTopN && !h.IsETF && ro.DisabledNow {
+		if !noBand && !h.InTopN && ro.DisabledNow {
 			// 停用也要留痕：否则"掉带却没卖"与"规则没跑"在 run_trace 里一模一样，
 			// 事后归因会把政策当成故障。
 			rep.Notes = append(rep.Notes, fmt.Sprintf(
 				"RANK_OUT_SUSPENDED %s 未进当日排名保留带，但本轮处于弱势试探档，规则4已停用（signal.rank_out_weak_enabled=false），"+
 					"继续由止损/移动止盈/止盈与弱势减仓管理（已持有 %s）",
 				pos.TsCode, heldLabel(held)))
-		} else if !noBand && !h.InTopN && !h.IsETF && ro.MinHoldDays > 0 && held >= 0 && held < ro.MinHoldDays {
+		} else if !noBand && !h.InTopN && ro.MinHoldDays > 0 && held >= 0 && held < ro.MinHoldDays {
 			rep.Notes = append(rep.Notes, fmt.Sprintf(
 				"%s 未进当日排名保留带，但已持有 %d 个交易日 < 最小持有期 %d，本次排名淘汰豁免",
 				pos.TsCode, held, ro.MinHoldDays))
@@ -341,7 +304,7 @@ func (s *Service) buyDecisions(ctx context.Context, tradeDate string, cands []mo
 		ev, evOK := EvaluateRules(bs)
 		items = append(items, BuyRequest{
 			TradeDate: tradeDate, Candidate: c, Bars: bs, Rules: ev, RulesOK: evOK,
-			Budget:  budgetOf(state, p, c.TsCode, c.Close, c.IsETF()),
+			Budget:  budgetOf(state, p, c.TsCode, c.Close),
 			Holding: held[c.TsCode],
 		})
 	}
@@ -397,19 +360,15 @@ func (s *Service) pendingBuy(it BuyRequest, d BuyDecision, total model.Fen, rep 
 		},
 		want:     model.FromFloat(total.Float() * clampWeight(d.WeightPct)),
 		industry: it.Candidate.Industry,
-		isETF:    it.Candidate.IsETF(),
 	}, "", true
 }
 
 // budgetOf 把风控口径翻译成模型能读懂的几个钱数：能动用的现金、单票上限、一手成本、
 // 还剩几个持仓名额，以及（若已持有该代码）现有敞口与还能加多少。
 // 模型只在这些数之内表达意愿，越界由 Manager 斩掉。
-//
-// isFund 决定成本档位（20261104 策略 B3）：场内基金卖出没有印花税，按个股档估会把
-// 双边成本多算约 1 元/千名义额，进而抬高"净收益至少覆盖 2×成本"这条门槛。
-func budgetOf(state risk.AccountState, p risk.RiskParams, code string, price model.Fen, isFund bool) BuyBudget {
+func budgetOf(state risk.AccountState, p risk.RiskParams, code string, price model.Fen) BuyBudget {
 	slot := p.SingleCapFen()
-	cost := risk.RoundTripCostFenFor(slot, isFund)
+	cost := risk.RoundTripCostFen(slot)
 	b := BuyBudget{
 		CashFen: state.Cash, SlotFen: slot,
 		LotCostFen: price.Mul(model.LotShares),
@@ -472,7 +431,7 @@ func (s *Service) writeBuys(ctx context.Context, svc *ticket.Service, buys []buy
 	for _, pr := range buys {
 		intents = append(intents, risk.BuyIntent{
 			TsCode: pr.sig.TsCode, Name: pr.sig.Name,
-			Industry: pr.industry, IsETF: pr.isETF,
+			Industry:   pr.industry,
 			RefPrice:   pr.sig.RefPrice,
 			Confidence: pr.sig.Confidence, WantFen: pr.want,
 		})
@@ -700,7 +659,7 @@ func (s *Service) attachHeldIndustries(ctx context.Context, positions []model.Po
 		}
 		ind := briefs[pos.TsCode].Industry
 		state.HeldIndustry[pos.TsCode] = ind
-		if ind == "" && !s.isETF(pos.TsCode) {
+		if ind == "" {
 			rep.Notes = append(rep.Notes, fmt.Sprintf(
 				"持仓 %s 行业未知（stock_basic 无行业），行业上限仅按已知行业计数（降级放行）", pos.TsCode))
 		}

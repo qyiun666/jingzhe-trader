@@ -108,24 +108,10 @@ func minAmountFen(singleCapFen model.Fen, ratio float64, absFloor model.Fen) mod
 // 所以摩擦闸与动态武装线都用它，而不是用名义费率。金额非正返回 1（最保守：
 // 无法核算成本时按"成本高到吃光收益"处理，而不是当成 0 放行）。
 func FrictionPct(amount model.Fen) float64 {
-	return frictionPct(amount, false)
-}
-
-// FrictionPctFund 场内基金档的双边摩擦率（无卖出印花税）。
-func FrictionPctFund(amount model.Fen) float64 {
-	return frictionPct(amount, true)
-}
-
-// FrictionPctFor 按标的品种取双边摩擦率：isFund=true 走场内基金档。
-func FrictionPctFor(amount model.Fen, isFund bool) float64 {
-	return frictionPct(amount, isFund)
-}
-
-func frictionPct(amount model.Fen, fund bool) float64 {
 	if amount <= 0 {
 		return 1
 	}
-	return float64(RoundTripCostFenFor(amount, fund)) / float64(amount)
+	return float64(RoundTripCostFen(amount)) / float64(amount)
 }
 
 // TrailingArmPctFor 按当笔名义额推导移动止盈武装线（20261103 定参②）。
@@ -142,20 +128,6 @@ func frictionPct(amount model.Fen, fund bool) float64 {
 // TrailingArmPct <= 0 是显式的旧口径开关（回到"成本线即武装"），此时不做动态推导，
 // 否则"设 0 回滚"会被动态项悄悄覆盖，回退开关就形同虚设。
 func (p RiskParams) TrailingArmPctFor(notional model.Fen) float64 {
-	return p.trailingArm(notional, false)
-}
-
-// TrailingArmPctForFund 场内基金档的武装线：算式同 TrailingArmPctFor，摩擦项免印花税。
-func (p RiskParams) TrailingArmPctForFund(notional model.Fen) float64 {
-	return p.trailingArm(notional, true)
-}
-
-// TrailingArmPctForVariant 按标的品种取武装线（isFund=true 走场内基金档）。
-func (p RiskParams) TrailingArmPctForVariant(notional model.Fen, isFund bool) float64 {
-	return p.trailingArm(notional, isFund)
-}
-
-func (p RiskParams) trailingArm(notional model.Fen, fund bool) float64 {
 	if p.TrailingArmPct <= 0 {
 		return 0
 	}
@@ -167,7 +139,7 @@ func (p RiskParams) trailingArm(notional model.Fen, fund bool) float64 {
 	if safety < 0 {
 		safety = baseTrailingArmSafetyPct
 	}
-	arm := (1+frictionPct(notional, fund))/(1-d) - 1 + safety
+	arm := (1+FrictionPct(notional))/(1-d) - 1 + safety
 	if arm < p.TrailingArmPct {
 		return p.TrailingArmPct
 	}

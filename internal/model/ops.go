@@ -87,7 +87,7 @@ type CandidateSnapshot struct {
 	TsCode    string  `json:"ts_code"`
 	Name      string  `json:"name"`
 	Industry  string  `json:"industry"`
-	Kind      string  `json:"kind"` // 空=个股，etf=场内 ETF 补口
+	Kind      string  `json:"kind"` // 历史字段：ETF 裁撤后恒为空串；无 omitempty，删字段会让历史载荷键序漂移
 	Rank      int     `json:"rank"`
 	PoolSize  int     `json:"pool_size"`
 	Score     float64 `json:"score"`

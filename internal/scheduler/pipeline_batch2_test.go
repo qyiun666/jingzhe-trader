@@ -36,8 +36,8 @@ func TestShouldSkipBuyReview(t *testing.T) {
 	}
 }
 
-// TestCandidateIndustryLine 日报候选行业分布：取快照前 20 只，按行业只数降序，
-// ETF 单独归类；缺快照时明说"无快照"。
+// TestCandidateIndustryLine 日报候选行业分布：取快照前 20 只，按行业只数降序；
+// 缺快照时明说"无快照"。
 func TestCandidateIndustryLine(t *testing.T) {
 	st, err := store.Open(t.TempDir() + "/day.db")
 	if err != nil {
@@ -59,7 +59,7 @@ func TestCandidateIndustryLine(t *testing.T) {
 	}
 	for i := 0; i < 5; i++ {
 		snap.Candidates = append(snap.Candidates, model.CandidateSnapshot{
-			TsCode: "588000.SH", Industry: "半导体", Kind: model.KindETF})
+			TsCode: "s" + itoa(i), Industry: "半导体"})
 	}
 	// 第 21 只不参与 Top20 统计。
 	snap.Candidates = append(snap.Candidates, model.CandidateSnapshot{TsCode: "z", Industry: "医药"})
@@ -72,7 +72,7 @@ func TestCandidateIndustryLine(t *testing.T) {
 	}
 
 	got := candidateIndustryLine(ctx, st, "20261023")
-	for _, want := range []string{"前 20 只", "电子10", "银行5", "ETF5"} {
+	for _, want := range []string{"前 20 只", "电子10", "银行5", "半导体5"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("行业分布缺 %q: %q", want, got)
 		}

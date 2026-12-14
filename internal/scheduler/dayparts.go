@@ -562,9 +562,6 @@ func candidateIndustryLine(ctx context.Context, st *store.Store, date string) st
 	counts := make(map[string]int, n)
 	for _, c := range snap.Candidates[:n] {
 		ind := strings.TrimSpace(c.Industry)
-		if c.Kind == model.KindETF {
-			ind = "ETF"
-		}
 		if ind == "" {
 			ind = "未知"
 		}

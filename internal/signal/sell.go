@@ -45,7 +45,7 @@ type HoldingCtx struct {
 	LastClose model.Fen // 最近可得收盘（停牌股取停牌前收盘，分）
 	LastDate  string    // 该收盘对应交易日
 	InTopN    bool      // 是否在当日候选池排名保留带内（保留带=TopN 时即旧口径 TopN）
-	// NoBand 当日没有有效的个股排名保留带（候选池为空，或 band 里只有 ETF）。
+	// NoBand 当日没有有效的个股排名保留带（候选池为空）。
 	// 规则 4 的"未进榜"以 band 存在为前提；空 band 是"不知道"，不是"跌出"，
 	// 否则一次数据故障/估值全灭就会把满持有期的持仓全部当成跌出榜单卖掉。
 	// 关闸日（gate=true 且指数在均线下方）没有 band，由规则 5 负责退出。
@@ -58,8 +58,6 @@ type HoldingCtx struct {
 	IndexRet5 float64
 	// WeakExit 本次运行的弱势减仓策略；gate=true 时由调用方置零（规则 5 接管退出）。
 	WeakExit WeakExitPolicy
-	// IsETF 持仓是场内 ETF（由 screen.etf_whitelist 认定，见 Service.ETFUniverse）。
-	IsETF bool
 	// DaysHeld 建仓后已持有的完整交易日数（建仓日不计）；-1 = 持仓无建仓日期，
 	// 此时最小持有期保护不适用（照旧口径可淘汰），而不是无限保护。
 	DaysHeld int
@@ -115,12 +113,7 @@ func evalTrailingStop(date string, h HoldingCtx, p risk.RiskParams) *model.Signa
 	//
 	// arm=0 退回旧口径（成本线即武装），保留 A/B 与回滚能力：这里刻意不跳过判定，
 	// 否则"设 0 回滚"会被动态推导覆盖，回退开关就形同虚设。
-	//
-	// 摩擦档位按持仓品种取（20261104 策略 B3）：场内基金没有卖出印花税，按个股档推导
-	// 会把 ETF 的武装线抬高约 0.11pp——高点的钱已经涨到可触发位置却还不开闸，
-	// 等于用一个算错的常数把趋势利润换成回撤风险。ETF 持仓只可能来自 ETF 补口，
-	// IsETF 由 screen.etf_whitelist 认定（见 Service.ETFUniverse）。
-	arm := p.TrailingArmPctForVariant(h.Pos.CostPrice.Mul(h.Pos.TotalQty), h.IsETF)
+	arm := p.TrailingArmPctFor(h.Pos.CostPrice.Mul(h.Pos.TotalQty))
 	armGate := model.Fen(float64(h.Pos.CostPrice) * (1 + arm))
 	if h.Pos.HighPrice < armGate {
 		return nil
@@ -153,16 +146,10 @@ func evalTakeProfit(date string, h HoldingCtx, p risk.RiskParams) *model.Signal 
 // 建仓未满也不会豁免下跌出清。DaysHeld<0（老同步持仓无建仓日期）不适用保护，
 // 保持旧口径——缺数据不是保护的理由，也不该因此被无限锁仓。
 //
-// NoBand=true 是"当天根本没有有效的个股排名带"（空候选池/band 里只有 ETF），
+// NoBand=true 是"当天根本没有有效的个股排名带"（空候选池），
 // 与"在榜但没进榜"是两件事：前者规则输入不存在，正确反应是跳过，不是卖出。
-//
-// ETF 持仓不受这条规则约束（设计文档 §4，组长批准的豁免口径）：ETF 候选只在
-// 弱势试探期产出，且白名单直通、池内根本不排名。若照个股口径判"跌出榜单就卖"，
-// 则①一旦大盘收复均线恢复开闸，手里 ETF 当晚必被"排名淘汰"清掉；②某只 ETF
-// 当日没通过流动性级也会触发同一张卖单。两者都不是"它变差了"，而是"这条规则
-// 的输入对它不存在"——规则依赖的口径没成立时，正确反应是跳过，不是卖出。
 func evalRankOut(date string, h HoldingCtx) *model.Signal {
-	if h.Pos.TotalQty <= 0 || h.InTopN || h.IsETF || h.NoBand {
+	if h.Pos.TotalQty <= 0 || h.InTopN || h.NoBand {
 		return nil
 	}
 	// 弱势试探期停用规则 4（20261103 定参③）。三条理由都来自本轮实盘数据：

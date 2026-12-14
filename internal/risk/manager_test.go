@@ -138,8 +138,7 @@ func TestIndustryCapDefaultAllowsTwo(t *testing.T) {
 	}
 }
 
-// TestIndustryCapWeakAndUnknown 弱势档同行业最多 1 只；行业未知降级放行并留 Note；
-// ETF 不占个股行业名额。
+// TestIndustryCapWeakAndUnknown 弱势档同行业最多 1 只；行业未知降级放行并留 Note。
 func TestIndustryCapWeakAndUnknown(t *testing.T) {
 	weak := WeakParams(g1Params(100000), 0.20, 0.10)
 	// 本用例测的是行业上限，不是买入闸：WeakParams 按定参默认会把 BuysBlocked 置起来
@@ -173,16 +172,6 @@ func TestIndustryCapWeakAndUnknown(t *testing.T) {
 	}
 	if !strings.Contains(got[0].Note, "行业未知") {
 		t.Errorf("行业未知应留 Note，实际 %+v", got[0])
-	}
-
-	// ETF 不占行业名额：同一行业已满 2 只时，ETF 候选仍可通过。
-	st := batchState(100000, 80000, 20000, 2, "h1", "h2")
-	st.HeldIndustry = map[string]string{"h1": "电子", "h2": "电子"}
-	got = NewManager(g1Params(100000)).CheckBatch([]BuyIntent{
-		{TsCode: "588000.SH", Industry: "电子", IsETF: true, RefPrice: model.FromFloat(1), Confidence: 0.9, WantFen: model.FromFloat(5000)},
-	}, st)
-	if !got[0].Approved {
-		t.Fatalf("ETF 不应受个股行业上限约束: %+v", got[0])
 	}
 }
 

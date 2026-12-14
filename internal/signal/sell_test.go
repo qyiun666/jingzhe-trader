@@ -414,10 +414,4 @@ func TestRankOutSuspendedInWeakProbe(t *testing.T) {
 	if sig := EvalSell("20261103", h, p, 0, 0); sig == nil || sig.Rule != RuleStopLoss {
 		t.Fatalf("停用规则4不应影响止损，实际 %+v", sig)
 	}
-	// ETF 与空 band 两条既有豁免在停用后依然成立（口径不漂移）。
-	etf := rankOutHold(30, off)
-	etf.IsETF = true
-	if sig := EvalSell("20261103", etf, p, 0, 0); sig != nil {
-		t.Errorf("ETF 豁免不应触发任何卖单，实际 %+v", sig)
-	}
 }

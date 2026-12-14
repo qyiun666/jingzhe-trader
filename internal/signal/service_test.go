@@ -58,7 +58,7 @@ func sellFixture(t *testing.T) *store.Store {
 func runSellDecisions(t *testing.T, st *store.Store, gate store.MarketGate,
 	cands, watch []model.Candidate, idx indexInfo) ([]model.Signal, *Report) {
 	t.Helper()
-	s := NewService(st, &ticket.Ledger{}, gate, nil, RankOutPolicy{MinHoldDays: 10})
+	s := NewService(st, &ticket.Ledger{}, gate, RankOutPolicy{MinHoldDays: 10})
 	positions, err := st.TradeRepo().ListPositions(context.Background())
 	if err != nil {
 		t.Fatalf("读持仓失败: %v", err)
@@ -111,22 +111,6 @@ func TestSellDecisionsEmptyBandStillMarketBad(t *testing.T) {
 	}
 }
 
-// TestSellDecisionsETFBandIsNotStockBand 当日只有 ETF 候选时，ETF 不能充当
-// 个股的排名带；否则一只持仓会被误判为"跌出榜"。
-func TestSellDecisionsETFBandIsNotStockBand(t *testing.T) {
-	st := sellFixture(t)
-	cands := []model.Candidate{{TsCode: "588000.SH", Kind: model.KindETF}}
-	sells, rep := runSellDecisions(t, st, store.MarketGate{Enabled: false},
-		cands, nil, indexInfo{})
-
-	if len(sells) != 0 {
-		t.Fatalf("ETF-only band 不应触发个股排名淘汰，实际 %+v", sells)
-	}
-	if !rep.RankBandEmpty {
-		t.Error("ETF-only band 应视为无个股 band")
-	}
-}
-
 // TestSellDecisionsNonEmptyBandStillRankOut 有正常个股 band 时回归旧口径：
 // 持仓不在 band 内且已满最小持有期 → 仍排名淘汰。
 func TestSellDecisionsNonEmptyBandStillRankOut(t *testing.T) {
@@ -158,7 +142,7 @@ func setPositionQty(t *testing.T, st *store.Store, qty model.Qty) {
 func runSellDecisionsWithWeakExit(t *testing.T, st *store.Store, gate store.MarketGate,
 	policy WeakExitPolicy, idx indexInfo) ([]model.Signal, *Report) {
 	t.Helper()
-	s := NewService(st, &ticket.Ledger{}, gate, nil, RankOutPolicy{MinHoldDays: 10}).
+	s := NewService(st, &ticket.Ledger{}, gate, RankOutPolicy{MinHoldDays: 10}).
 		WithWeakExit(policy)
 	positions, err := st.TradeRepo().ListPositions(context.Background())
 	if err != nil {
@@ -242,7 +226,7 @@ func TestBarSeriesReadsOnlyRequestedCodes(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("写未请求标的日线失败: %v", err)
 	}
-	s := NewService(st, &ticket.Ledger{}, store.MarketGate{}, nil, RankOutPolicy{})
+	s := NewService(st, &ticket.Ledger{}, store.MarketGate{}, RankOutPolicy{})
 	got, err := s.barSeries(ctx, "20261021", []string{"600000.SH"})
 	if err != nil {
 		t.Fatalf("barSeries 失败: %v", err)
@@ -265,7 +249,7 @@ func TestBudgetOfCarriesTradeCost(t *testing.T) {
 	state := risk.AccountState{
 		TotalAsset: model.FromFloat(10000), Cash: model.FromFloat(10000),
 	}
-	b := budgetOf(state, p, "600000.SH", model.FromFloat(10), false)
+	b := budgetOf(state, p, "600000.SH", model.FromFloat(10))
 	if b.SlotFen != p.SingleCapFen() {
 		t.Errorf("SlotFen=%s，期望单票上限 %s", b.SlotFen, p.SingleCapFen())
 	}
@@ -274,18 +258,6 @@ func TestBudgetOfCarriesTradeCost(t *testing.T) {
 	}
 	if want := risk.RoundTripCostFen(b.SlotFen); b.RoundTripCostFen != want {
 		t.Errorf("RoundTripCostFen=%s，期望按单票上限估算 %s", b.RoundTripCostFen, want)
-	}
-	// 同一只标的按场内基金档取成本：模型看到的"双边成本/最低净收益"必须与风控档位一致
-	// （20261104 策略 B3）。差额恰为卖出印花税，两档都低于单笔下限时这笔单仍不该下。
-	fund := budgetOf(state, p, "588200.SH", model.FromFloat(0.79), true)
-	if wantFund := risk.RoundTripCostFundFen(fund.SlotFen); fund.RoundTripCostFen != wantFund {
-		t.Errorf("基金档 RoundTripCostFen=%s，期望 %s", fund.RoundTripCostFen, wantFund)
-	}
-	if !(fund.RoundTripCostFen < b.RoundTripCostFen) {
-		t.Errorf("基金档双边成本应低于个股档（免印花税）：%s vs %s", fund.RoundTripCostFen, b.RoundTripCostFen)
-	}
-	if fund.MinAmountFen != b.MinAmountFen {
-		t.Errorf("单笔下限与品种无关，两档必须同值：%s vs %s", fund.MinAmountFen, b.MinAmountFen)
 	}
 	if b.MinNetReturnFen != b.RoundTripCostFen*2 {
 		t.Errorf("MinNetReturnFen=%s，期望 2×双边成本 %s", b.MinNetReturnFen, b.RoundTripCostFen*2)
@@ -321,7 +293,7 @@ func TestGenerateWeakExitWritesReducedTicket(t *testing.T) {
 		}
 	}
 	led := ticket.NewLedger(st, market.CostParams{}, model.FromFloat(100000))
-	s := NewService(st, led, store.MarketGate{Enabled: false, Window: 3}, nil, RankOutPolicy{}).
+	s := NewService(st, led, store.MarketGate{Enabled: false, Window: 3}, RankOutPolicy{}).
 		WithWeakExit(WeakExitPolicy{Enabled: true, DropPct: 0.03, ReducePct: 0.5})
 
 	rep, err := s.Generate(ctx, "20261021", nil, nil, risk.DefaultParams(model.FromFloat(100000)), NoDecider{})
@@ -349,7 +321,7 @@ func TestGenerateWeakExitWritesReducedTicket(t *testing.T) {
 func TestGenerateWithoutBuySkipsReview(t *testing.T) {
 	st := sellFixture(t)
 	led := ticket.NewLedger(st, market.CostParams{}, model.FromFloat(100000))
-	s := NewService(st, led, store.MarketGate{Enabled: false}, nil, RankOutPolicy{MinHoldDays: 10})
+	s := NewService(st, led, store.MarketGate{Enabled: false}, RankOutPolicy{MinHoldDays: 10})
 	cands := []model.Candidate{{TsCode: "600000.SH", Close: 1000}}
 
 	rep, err := s.GenerateWithoutBuy(context.Background(), "20261021", cands, cands,

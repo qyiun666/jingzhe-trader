@@ -22,7 +22,7 @@ func TestIndexStateGateDisabled(t *testing.T) {
 	defer st.Close()
 	ctx := context.Background()
 
-	off := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: false, Window: 60}, nil, RankOutPolicy{})
+	off := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: false, Window: 60}, RankOutPolicy{})
 	info, err := off.indexState(ctx, "20260924")
 	if err != nil {
 		t.Fatalf("门槛关闭时 indexState 不应依赖指数数据: %v", err)
@@ -31,14 +31,14 @@ func TestIndexStateGateDisabled(t *testing.T) {
 		t.Errorf("门槛关闭时不得判出大盘恶化，实际 %+v", info)
 	}
 
-	on := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: true, Window: 60}, nil, RankOutPolicy{})
+	on := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: true, Window: 60}, RankOutPolicy{})
 	if _, err := on.indexState(ctx, "20260924"); err == nil {
 		t.Errorf("门槛开启且指数无数据时应报错（静默放行才是危险），实际返回 nil")
 	}
 
 	// 弱势减仓启用后，gate=false 也要读指数（否则规则 6 永远没有输入）：
 	// 读不到只记 WEAK_EXIT_DATA_MISSING、不阻断止损/移动止盈/止盈。
-	offWeak := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: false, Window: 60}, nil,
+	offWeak := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: false, Window: 60},
 		RankOutPolicy{}).WithWeakExit(WeakExitPolicy{Enabled: true, DropPct: 0.03, ReducePct: 0.5})
 	info, err = offWeak.indexState(ctx, "20260924")
 	if err != nil {
@@ -69,7 +69,7 @@ func TestIndexStateWeakExitReadsDrop(t *testing.T) {
 	}
 	policy := WeakExitPolicy{Enabled: true, DropPct: 0.03, ReducePct: 0.5}
 
-	off := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: false, Window: 3}, nil,
+	off := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: false, Window: 3},
 		RankOutPolicy{}).WithWeakExit(policy)
 	info, err := off.indexState(ctx, "20261016")
 	if err != nil {
@@ -82,7 +82,7 @@ func TestIndexStateWeakExitReadsDrop(t *testing.T) {
 		t.Errorf("5 日涨跌幅=%.6f，期望 -0.05", info.ret5)
 	}
 
-	on := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: true, Window: 3}, nil,
+	on := NewService(st, &ticket.Ledger{}, store.MarketGate{Enabled: true, Window: 3},
 		RankOutPolicy{}).WithWeakExit(policy)
 	info, err = on.indexState(ctx, "20261016")
 	if err != nil {

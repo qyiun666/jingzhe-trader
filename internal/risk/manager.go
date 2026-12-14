@@ -46,7 +46,6 @@ type BuyIntent struct {
 	TsCode     string
 	Name       string
 	Industry   string // 行业（空=未知，行业上限降级放行）
-	IsETF      bool   // ETF 不参与个股行业集中度上限
 	RefPrice   model.Fen
 	Confidence float64   // 决策自报置信度 0~1
 	WantFen    model.Fen // 期望投入金额（分）；超过单票上限会被截断
@@ -146,9 +145,9 @@ func (m *Manager) CheckBatch(intents []BuyIntent, st AccountState) []Decision {
 			continue
 		}
 		// 4) 行业集中度：只约束开新仓；同行业已持有 N 只时不再开第 N+1 只。
-		// ETF 不占个股行业名额；行业未知时无法判定，降级放行并留 Notes（禁静默阻断）。
+		// 行业未知时无法判定，降级放行并留 Notes（禁静默阻断）。
 		ind := strings.TrimSpace(in.Industry)
-		if !isAdd && !in.IsETF && m.P.MaxPerIndustry > 0 {
+		if !isAdd && m.P.MaxPerIndustry > 0 {
 			if ind == "" {
 				dec.Note = fmt.Sprintf("%s 行业未知，行业上限降级放行", in.TsCode)
 			} else if industryCount[ind] >= m.P.MaxPerIndustry {
@@ -202,18 +201,12 @@ func (m *Manager) CheckBatch(intents []BuyIntent, st AccountState) []Decision {
 		// 样本与信号变强），不是缺陷。放在金额定稿之后：先算出真实名义额再估摩擦，
 		// 否则用上限金额估会低估小额单的费率（最低佣金与名义额成反比）。
 		//
-		// 档位按品种取（20261104 策略 B3）：场内基金卖出没有印花税，用个股档估 ETF 会把
-		// 摩擦高估约 0.10pp——在 1,100 元级名义额上等于把这笔单的"该不该做"判据整体
-		// 抬高，而这条线同时是移动止盈武装线的输入。品种错一档的方向是"少买"，不是"乱买"，
-		// 但 ETF 补口的立项依据恰恰是小额可行的科技敞口，算错就等于把它提前否掉。
-		if f := FrictionPctFor(amount, in.IsETF); f >= m.P.ExpectedExcessPct {
-			profile := "个股档"
-			if in.IsETF {
-				profile = "场内基金档（无卖出印花税）"
-			}
+		// 文案里的"个股档"是固定口径：ETF 品种档已随补口链路裁撤（20261214），
+		// 保留原字面是为了个股路径的 trace 文案逐字不变。
+		if f := FrictionPct(amount); f >= m.P.ExpectedExcessPct {
 			reject(RuleFrictionGate, fmt.Sprintf("摩擦闸：名义 %s 元的双边摩擦 %.2f%% ≥ 预估持有期超额 %.2f%%"+
-				"（%s；后者取不到显著归因值时按 0，即一律拦；回退键 signal.expected_excess_pct）",
-				amount, f*100, m.P.ExpectedExcessPct*100, profile))
+				"（个股档；后者取不到显著归因值时按 0，即一律拦；回退键 signal.expected_excess_pct）",
+				amount, f*100, m.P.ExpectedExcessPct*100))
 			out = append(out, dec)
 			continue
 		}
@@ -243,7 +236,7 @@ func (m *Manager) CheckBatch(intents []BuyIntent, st AccountState) []Decision {
 			posCount++
 			st.HeldCodes[in.TsCode] = true
 			st.HeldMV[in.TsCode] = amount
-			if !in.IsETF && ind != "" {
+			if ind != "" {
 				industryCount[ind]++
 			}
 		}
