@@ -25,7 +25,7 @@ type TicketLine struct {
 	Reason     string
 }
 
-// CondOrderBlock 把一张指令单渲染成招商证券条件单 9 项速填参数块（格式对齐组长群通知约定）。
+// CondOrderBlock 把一张指令单渲染成招商证券条件单 9 项速填参数块（格式对齐群通知约定）。
 // 换算规则（与参考价量纲无关，输入 Price 为元，内部按分取整避免浮点漂移）：
 //   - 买单 = 买入页-定价买：触发 = 参考价+0.01，委托 = 自定义限价 参考价+0.02
 //   - 卖单（止损/移动止盈/止盈/常规）= 卖出页-定价卖：触发 = 参考价（目标价），委托 = 参考价-0.02
@@ -135,7 +135,7 @@ func RenderM5(tradeDate string, selfcheckBlock string, okJobs, degradedJobs, fai
 	sb.WriteString("== 任务执行 ==\n")
 	fmt.Fprintf(&sb, "成功 %d：%s\n", len(okJobs), strings.Join(okJobs, ", "))
 	if len(degradedJobs) > 0 {
-		// degraded 单列，绝不与绿灯混排（验收 §10.5-12）
+		// degraded 单列，绝不与绿灯混排
 		fmt.Fprintf(&sb, "降级 %d：%s\n", len(degradedJobs), strings.Join(degradedJobs, ", "))
 	}
 	if len(failedJobs) > 0 {

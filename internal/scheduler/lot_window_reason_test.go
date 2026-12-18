@@ -8,8 +8,8 @@ import (
 )
 
 // TestEmptyReasonDisclosesLotWindow emptyReason 必须与 screener.raiseEmptyAlert 的分级
-// 同口径（20261104 组长批复②）：trace 说"设计内"而邮件说"筛光候选"时，读的人仍会当成
-// 故障去回滚——一句文案的漂移就废掉整个判据。
+// 同口径：trace 说"设计内"而邮件说"筛光候选"时，读的人仍会当成故障去回滚——
+// 一句文案的漂移就废掉整个判据。
 func TestEmptyReasonDisclosesLotWindow(t *testing.T) {
 	byLotWindow := &screener.Report{ScoredTotal: 54, Stages: []screener.StageStat{
 		{Slug: "sector", Name: "板块强弱TopK", In: 5351, Out: 425},

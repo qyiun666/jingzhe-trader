@@ -49,9 +49,8 @@ func rpOf(ctx context.Context, led *ticket.Ledger, date string) (risk.RiskParams
 // TestScreenBudgetWeakRegimePerSlotEqualsRiskCap 弱势试探下，漏斗"一手买得起吗"这条线
 // 必须等于风控的单票上限，而不是现金均分。
 //
-// P0 修复的回归锚点（组长 20261009 批准）：修复前 ScreenBudget 不看弱势，漏斗按
-// 11833.80/2=5916.90 元放行、决策链按 10%×总资产=1183.38 元砍单，两侧差 5 倍；
-// 实跑后果是 20260930 有 7/20、20261008 有 4/20 候选属于"选出来就永远买不起"。
+// 回归锚点：修复前 ScreenBudget 不看弱势，漏斗按现金均分放行、决策链按单票
+// 上限砍单，两侧差数倍；后果是候选被选出却永远买不起。
 // 这里断言三件事：弱势判定生效、rp 已被收缩、预算线与收缩后的 rp 上限逐分相等。
 func TestScreenBudgetWeakRegimePerSlotEqualsRiskCap(t *testing.T) {
 	st, led, ctx := newWeakFixture(t)

@@ -217,7 +217,7 @@ func (r *TradeRepo) UpsertPosition(ctx context.Context, p model.Position) error 
 // 不是「把已存的建仓日清掉」。券商口径的同步（sync_portfolio / init）本来就没有
 // 建仓日这个字段，整列覆盖会把持有期保护（signal.rank_out_min_hold_days）的依据
 // 直接抹掉——系统随后把持有期算成 -1（未知），排名淘汰的最小持有期豁免失效，
-// 每天生成一张刚建仓就卖的错误指令单（agent_issues #12-B）。
+// 每天生成一张刚建仓就卖的错误指令单。
 //
 // 因此这里让空值退回库里既有值；要改建成仓日（清仓后重开、人工纠错）必须显式给值。
 func UpsertPositionTx(ctx context.Context, tx *sqlx.Tx, p model.Position) error {

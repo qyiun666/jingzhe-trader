@@ -71,11 +71,10 @@ func TestField_MissingRequiredParams(t *testing.T) {
 	}{
 		// sync_portfolio: positions + available_cash_yuan 必填
 		{"sync_portfolio 缺 positions", "sync_portfolio", map[string]interface{}{"available_cash_yuan": 10000}, true},
-		// 契约变更（agent_issues #16，组长 20261104 批准）：这一行原本断言"空数组＝缺失"。
-		// 那是把"券商整本没有持仓"当成漏传，清仓后的校准没有正门可走——11-03 两次被拒后
-		// 只能手改 account.cash_anchor，绕过了 #12 那两道价格量纲闸。现在**显式空数组合法**
-		// （语义＝只校准资金口径、不动任何持仓行，SyncPortfolio 本来就是 upsert-only），
-		// 上面那行"键完全不传"仍必须拒，防漏传的意图一个字没丢。
+		// 契约：这一行原本断言"空数组＝缺失"。那是把"券商整本没有持仓"当成漏传，
+		// 清仓后的校准没有正门可走。现在**显式空数组合法**（语义＝只校准资金口径、
+		// 不动任何持仓行，SyncPortfolio 本来就是 upsert-only），上面那行"键完全不传"
+		// 仍必须拒，防漏传的意图一个字没丢。
 		{"sync_portfolio positions 空数组（显式声明无持仓）", "sync_portfolio", map[string]interface{}{"available_cash_yuan": 10000, "positions": []interface{}{}}, false},
 		{"sync_portfolio 缺 available_cash_yuan", "sync_portfolio", map[string]interface{}{"positions": []map[string]interface{}{{"ts_code": "600519.SH"}}}, true},
 		{"sync_portfolio available_cash_yuan=0", "sync_portfolio", map[string]interface{}{"positions": []map[string]interface{}{{"ts_code": "600519.SH"}}, "available_cash_yuan": 0}, true},
@@ -88,7 +87,6 @@ func TestField_MissingRequiredParams(t *testing.T) {
 		// skip_ticket: ticket_id + reason
 		{"skip_ticket 缺 ticket_id", "skip_ticket", map[string]interface{}{"reason": "test"}, true},
 		{"skip_ticket 缺 reason", "skip_ticket", map[string]interface{}{"ticket_id": 1}, true},
-
 
 		// trigger_task: task 必填。缺失必须在进 handler 之前被拒 —
 		// 否则它会先摸到未注入的 Deps.Jobs 并 panic（HTTP 层恢复后客户端只拿到断连）。
@@ -138,7 +136,6 @@ func TestField_InvalidEnumAndFormat(t *testing.T) {
 		// get_tickets: status 非法
 		{"get_tickets status=rejected", "get_tickets", map[string]interface{}{"date": "20260901", "status": "rejected"}},
 		{"get_tickets status=invalid", "get_tickets", map[string]interface{}{"date": "20260901", "status": "invalid_status"}},
-
 
 		// report_fill: price 负数
 		{"report_fill price<0", "report_fill", map[string]interface{}{"ticket_id": 1, "qty": 1000, "price": -100}},
@@ -353,8 +350,8 @@ func TestField_SyncPortfolioOpenDateChannel(t *testing.T) {
 	}
 }
 
-// TestField_SyncPortfolioCostRequiredForHoldings 有持仓却不给成本价必须整次被拒（组长 20261016 定：
-// cost_price 必填）。缺成本会落成 0 成本，止损线跟着算成 0、永不下穿——那是比量纲错更隐蔽的静默失效。
+// TestField_SyncPortfolioCostRequiredForHoldings 有持仓却不给成本价必须整次被拒。
+// 缺成本会落成 0 成本，止损线跟着算成 0、永不下穿——那是比量纲错更隐蔽的静默失效。
 // 但已卖光的那一行（total_qty=0）不给成本仍然合法：它没有持仓也没有止损可抹，硬要成本只会逼调用方编数。
 func TestField_SyncPortfolioCostRequiredForHoldings(t *testing.T) {
 	ts, st, cleanup := newTestServerWithStore(t)
@@ -395,7 +392,7 @@ func TestField_SyncPortfolioCostRequiredForHoldings(t *testing.T) {
 }
 
 // TestField_SyncPortfolioPriceSanity 价格防呆必须从 MCP 出口报成业务错误，并且被拒的调用
-// 一行持仓都不留（agent_issues #12-A：成本 5.07 元被传成 507 → 止损线 466 元 → 误发 M3 紧急邮件）。
+// 一行持仓都不留（成本 5.07 元被传成 507 会使止损线算成 466 元并误发 M3 紧急邮件）。
 // 507 元本身落在 0.01–10000 元的绝对区间里，所以这里同时验证"与最近收盘一比"那道闸生效。
 func TestField_SyncPortfolioPriceSanity(t *testing.T) {
 	ts, st, cleanup := newTestServerWithStore(t)

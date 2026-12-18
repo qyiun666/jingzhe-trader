@@ -1,6 +1,6 @@
 // Package store SQLite 单一数据源：连接/建表/迁移/仓储/保留清理。
 //
-// 依赖方向（ARCHITECTURE §1.1）：store 只依赖 model，禁止 import 任何业务包。
+// 依赖方向：store 只依赖 model，禁止 import 任何业务包。
 // 外部 IO 只在适配层，store 层禁止 net/http。
 package store
 
@@ -16,7 +16,7 @@ import (
 	_ "modernc.org/sqlite" // 纯 Go SQLite 驱动，无 CGO（硬约束）
 )
 
-// Store 封装单写者写池 + 独立读池（ARCHITECTURE §11.5）。
+// Store 封装单写者写池 + 独立读池。
 type Store struct {
 	writeDB *sqlx.DB
 	readDB  *sqlx.DB
@@ -43,7 +43,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("解析数据库路径失败: %w", err)
 	}
-	// 符号链接在这一步就摘掉，后面所有判断都按库文件的**真身**做（agent_issues #15）：
+	// 符号链接在这一步就摘掉，后面所有判断都按库文件的**真身**做：
 	//  ① checkNoSyncMarkers 查的是"库所在目录"。拿链接路径时它查的是链接所在的那临时目录，
 	//     真库若住在同步/云盘目录里就看不见标记了——D6 那条防线被一个符号链接静默绕过。
 	//  ② 进程一旦依赖链接存活，链接所在目录被平台清理后自愈/人工拉起会直接"打开数据库失败"
@@ -67,7 +67,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("打开写库失败: %w", err)
 	}
-	wdb.SetMaxOpenConns(1) // 单写者（§3.0 / §11.5）
+	wdb.SetMaxOpenConns(1) // 单写者
 	if err := wdb.Ping(); err != nil {
 		wdb.Close()
 		return nil, fmt.Errorf("写库连接失败: %w", err)
@@ -87,7 +87,7 @@ func Open(path string) (*Store, error) {
 
 	st := &Store{writeDB: wdb, readDB: rdb, path: real}
 
-	// 库文件权限收敛（§6.3）：库里存着 Tushare / LLM / 邮箱授权码，锁不住就不开。
+	// 库文件权限收敛：库里存着 Tushare / LLM / 邮箱授权码，锁不住就不开。
 	// store 层禁止 import 业务包（含 observability），所以这里只能上抛而不是记日志。
 	// 按真身收敛：链接可以被随便建在那个目录里，权限必须落在实际那个库文件上。
 	if err := os.Chmod(real, 0o600); err != nil {
@@ -136,7 +136,7 @@ func Open(path string) (*Store, error) {
 	return st, nil
 }
 
-// ensureColumns 按 SchemaColumns 幂等补齐存量库缺失的可回填列（agent_issues #8 的机制化）。
+// ensureColumns 按 SchemaColumns 幂等补齐存量库缺失的可回填列。
 //
 // 只补 ColumnSpec.AddDDL 非空的列（可空或带常数默认值）：SQLite 的 ADD COLUMN 对这类列
 // 不改写存量行、不需要为旧行编造业务语义，失败即中止启动（结构与代码预期不符时
@@ -217,7 +217,7 @@ func buildDSN(path string) string {
 		"&_pragma=auto_vacuum(INCREMENTAL)"
 }
 
-// resolveDBPath 把库路径摘成真实文件路径（agent_issues #15①）。
+// resolveDBPath 把库路径摘成真实文件路径。
 //
 // 库还不存在时（首次建库）EvalSymlinks 报 ENOENT：这时退一步只解析**父目录**再拼回文件名，
 // 因为同步标记守卫查的是目录，"父目录是链接、文件还没建"同样得按真身判。
@@ -267,7 +267,7 @@ func (s *Store) Close() error {
 	return firstErr
 }
 
-// PragmaInfo 返回当前 PRAGMA 实际值，用于启动自检报告（验收 #5）。
+// PragmaInfo 返回当前 PRAGMA 实际值，用于启动自检报告。
 type PragmaInfo struct {
 	JournalMode string
 	AutoVacuum  int

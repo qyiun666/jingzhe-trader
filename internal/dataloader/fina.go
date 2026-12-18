@@ -26,7 +26,7 @@ type FinaObservation struct {
 
 // LatestFina 逐票取 asOf 当日可见的最新一期财务指标（point-in-time）。
 //
-// 规则（组长 2026-11-18 硬约束）：每只票只在"公告日 ann_date <= asOf"的行里选最新一期
+// 规则：每只票只在"公告日 ann_date <= asOf"的行里选最新一期
 // （同公告日再比报告期 end_date）；ann_date 缺失/畸形/晚于当日的行一律不可用，
 // 宁可记 unknown，也不拿报告期冒充可得时点。
 //

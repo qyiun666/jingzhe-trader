@@ -146,8 +146,8 @@ func (r *TraceRepo) ListScreenTopN(ctx context.Context, fromDate, toDate string)
 
 // ListLLMCodes 读取区间内出现过 LLM 留痕的 (日期, 标的) 对，按日期分组去重。
 //
-// 只用于归因的失败候选还原：某日连 decision 行都没有（整批证据失败，例如 20261009
-// 的 DSML 工具泄漏）时，仍能从 tech/value/sector 等证据行的 subject 里还原出当日候选，
+// 只用于归因的失败候选还原：某日连 decision 行都没有（整批证据失败）时，
+// 仍能从 tech/value/sector 等证据行的 subject 里还原出当日候选，
 // 按"评审失败"计入前瞻收益。正常有 decision 的日期不会用到这份数据。
 func (r *TraceRepo) ListLLMCodes(ctx context.Context, fromDate, toDate string) (map[string][]string, error) {
 	var rows []struct {

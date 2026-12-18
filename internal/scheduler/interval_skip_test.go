@@ -12,10 +12,10 @@ import (
 	"jingzhe-trader/internal/store"
 )
 
-// 这组测试钉住 2026-10-09 的两处调度语义：
+// 这组测试钉住两处调度语义：
 //
 //	[P0] 间隔任务（EveryMinutes>0）不吃 shouldSkip 的"当日已做成"判定。
-//	       事故形态：09:30 空仓扫描留下 partial 行 → HasSucceeded 认 partial →
+//	       故障形态：09:30 空仓扫描留下 partial 行 → HasSucceeded 认 partial →
 //	       全天不再触发 → 当天买入的持仓再也没被扫过，盘中止损整段失效。
 //	[P2] 本轮无事可做（ErrSkip）不写轨迹行，也不盖掉上一轮真正的结果。
 //

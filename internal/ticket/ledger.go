@@ -21,7 +21,7 @@ import (
 
 // Ledger 成交回执记账：加权成本、可卖量（T+1）、现金推算、组合同步、本金 write-once。
 //
-// 核心契约（验收 #10/#11/#12/#14）：
+// 核心契约：
 //   - 一单最多一回执（成交列就在指令单行上）→ 以 reported_at 非空判重，重复回执天然幂等；
 //   - 成交列写回 + 持仓更新在同一事务内，任一失败整体回滚并上抛；
 //   - 现金不单独落库，由本金/现金锚点与成交历史推算（cash = 锚点 − Σ买入总成本 + Σ卖出净到账）。
@@ -64,7 +64,7 @@ type FillResult struct {
 }
 
 // ReportFill 记录成交回执：fill + position + ticket 状态单事务落库。
-// 写库失败一律上抛，账本不变（验收 #11）。
+// 写库失败一律上抛，账本不变。
 func (l *Ledger) ReportFill(ctx context.Context, req FillRequest) (FillResult, error) {
 	if req.TicketID <= 0 {
 		return FillResult{}, fmt.Errorf("回执失败: ticket_id 必填")
@@ -85,7 +85,7 @@ func (l *Ledger) ReportFill(ctx context.Context, req FillRequest) (FillResult, e
 	if err != nil {
 		return FillResult{}, fmt.Errorf("%w: ticket_id=%d: %v", ErrTicketNotFound, req.TicketID, err)
 	}
-	// 幂等先行：该单据已有回执 → 直接返回既有成交，账本零改动（验收 #10）
+	// 幂等先行：该单据已有回执 → 直接返回既有成交，账本零改动
 	if t.HasFill() {
 		return FillResult{Fill: t.FillView(), Duplicate: true}, nil
 	}
@@ -95,7 +95,7 @@ func (l *Ledger) ReportFill(ctx context.Context, req FillRequest) (FillResult, e
 	if req.TsCode != "" && req.TsCode != t.TsCode {
 		return FillResult{}, fmt.Errorf("回执失败: 代码不匹配 (单据 %s vs 回执 %s)", t.TsCode, req.TsCode)
 	}
-	// 价格量纲防呆（agent_issues #12-A）：把 6.39 元回报成 639（分当元用是反的，
+	// 价格量纲防呆：把 6.39 元回报成 639（分当元用是反的，
 	// 元当分传进来才是 100 倍放大），持仓成本与止损线会一起写坏，之后每轮扫描都判
 	// "已跌破止损"并误发 M3 紧急邮件。放在幂等判定之后：已登记过的回执仍走原路返回。
 	if err := req.Price.CheckTradePriceRange("成交价"); err != nil {
@@ -151,7 +151,7 @@ func (l *Ledger) ReportFill(ctx context.Context, req FillRequest) (FillResult, e
 			}
 			return FillResult{}, fmt.Errorf("回执失败: 指令单 %d 已被并发流转（status=%s），本次未记账", t2.ID, t2.Status)
 		}
-		return FillResult{}, err // 账本失败上抛，禁止降级继续（§11.1）
+		return FillResult{}, err // 账本失败上抛，禁止降级继续
 	}
 	// 成交事实已在指令单行上（reported_* 与 fill_* 列），此处只留一行日志，不再另入库。
 	observability.S().Infow("成交回执已登记",
@@ -185,7 +185,7 @@ func (l *Ledger) applyPosition(ctx context.Context, tx *sqlx.Tx, t model.OrderTi
 		}
 		if pos.FirstOpenDate == "" {
 			// 建仓日取实际成交日，不取指令单生成日：跨日单（10-22 生成、10-23 成交）
-			// 用生成日会把最小持有期多算一天（agent_issues #13 回归）。
+			// 用生成日会把最小持有期多算一天。
 			pos.FirstOpenDate = req.FillDate
 			if pos.FirstOpenDate == "" {
 				pos.FirstOpenDate = t.TradeDate
@@ -322,7 +322,7 @@ type PortfolioSync struct {
 //
 //   - Cash 必须 >0：校准进来的持仓没有成交单支撑，只有同时给出当时的可用现金，
 //     现金推算才不会把这笔持仓成本再算成可用资金（原缺陷：同步持仓后总资产虚增一份成本）；
-//   - 本金已非零 → 拒绝覆盖，返回 rejected=true（验收 #14），持仓与现金照常同步；
+//   - 本金已非零 → 拒绝覆盖，返回 rejected=true，持仓与现金照常同步；
 //   - Items 为空 = 只校准资金口径（本金 + 现金锚点），不动任何持仓行；
 //   - 建仓日不因同步而丢失：见 syncPositionOpenDate；
 //   - 价格入参过不了防呆就整次拒绝（本金/锚点/持仓都不动）：见 checkPortfolioPrices。
@@ -378,7 +378,7 @@ func (l *Ledger) SyncPortfolio(ctx context.Context, in PortfolioSync) (int, bool
 			HighPrice:   it.HighPrice,
 		}
 		// 券商口径没有建仓日，这一列必须由账本自己定：留空覆盖会把持有期保护的
-		// 依据抹掉（agent_issues #12-B），所以按"继续持有则原样保留、新开仓才盖章"处理。
+		// 依据抹掉，所以按"继续持有则原样保留、新开仓才盖章"处理。
 		openDate, recovered := syncPositionOpenDate(in.Date, it, prev[it.TsCode])
 		pos.FirstOpenDate = openDate
 		if recovered {
@@ -424,7 +424,7 @@ func (l *Ledger) currentPositions(ctx context.Context) (map[string]model.Positio
 // syncPositionOpenDate 定组合同步要写入的建仓日，返回（建仓日，是否为补齐的缺失值）。
 //
 // 建仓日是持有期保护（signal.rank_out_min_hold_days）的唯一依据：擦掉它，系统就把
-// "刚建仓"算成"持有期未知"，每天生成一张淘汰刚买的票的错误卖出单（agent_issues #12-B）。
+// "刚建仓"算成"持有期未知"，每天生成一张淘汰刚买的票的错误卖出单。
 // 券商持仓页没有这一列，所以同步时它只能由账本自己定，规则按"能保住就保住"排：
 //
 //   - 显式给了 → 以它为准（人工纠错与首次接入的唯一入口）；
@@ -503,21 +503,21 @@ func (l *Ledger) fillPriceRef(ctx context.Context, t model.OrderTicket) (model.F
 	return ref, ref > 0
 }
 
-// checkPortfolioPrices 组合同步入参的价格防呆（agent_issues #12-A 的残留项 + 组长定的必填口径）。
+// checkPortfolioPrices 组合同步入参的价格防呆。
 //
 // 三道闸，任一不过即**整次同步被拒**，持仓/本金/现金锚点一行都不动：
 //   - 有持仓（total_qty>0）必须有 cost_price：0 成本把止损线算成 0，价格型退出保护静默消失；
 //     已卖光的行（total_qty=0）不要求，免得逼调用方编一个没人核对的成本写进闭合行；
 //   - 绝对区间（0.01~10000 元）挡数量级离谱的值：0、负数、万元级；
 //   - 相对参照挡"5.07 元写成 507 元"——507 元本身是合法价格，绝对区间放它过去，
-//     只有跟同一只票的最近收盘一比才露馅（差 100 倍）。这正是 10-15 实际发生的那次。
+//     只有跟同一只票的最近收盘一比才露馅（差 100 倍）。
 //
 // 错误里带参照价与倍数，调用方照它与券商记录对一次单位就能定位。
 func (l *Ledger) checkPortfolioPrices(ctx context.Context, date string, items []PortfolioInput) error {
 	for _, it := range items {
 		// 有持仓就必须给成本：缺了就落 0 成本，止损线被算成 0×(1−8%)=0，永不下穿——
 		// 这只票从此没有价格型退出保护。它比量纲传错更隐蔽：单位错至少还有 M3 误报能暴露，
-		// 0 成本是静默失效（组长 20261016 定：cost_price 必填）。
+		// 0 成本是静默失效（cost_price 必填）。
 		// 条件必填而不是无条件：券商已卖光的那一行（total_qty=0）不算持仓、不算止损，
 		// 硬要它带成本价只会逼调用方随手编一个没人核对过的数字写进已闭合的行。
 		if it.TotalQty > 0 && it.CostPrice <= 0 {

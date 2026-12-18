@@ -58,13 +58,12 @@ func TestLimitRowsForMissingKeyMap(t *testing.T) {
 	}
 }
 
-// TestLimitRowsForUsesRawCloseBasis 是组长 20261123 裁定三的**接线锁**。封板判定必须拿
+// TestLimitRowsForUsesRawCloseBasis 是 raw_close 基准的**接线锁**。封板判定必须拿
 // 真实收盘价比真实限价：本用例造一根复权因子≠1 的封板行（前复权 close=2100、
 // raw_close=1050、up_limit=1050），使两种基准的判定结果**相反**，于是"误用 close"会
 // 当场把测试跑红，而不只是注释里的一句提醒。
 //
-// 生产实测支撑（20261123 截面）：5,426/5,570 行 close≠raw_close；`raw_close=up_limit`
-// 命中 152 只，`close=up_limit` 只剩 2 只 —— 差 150:2，不是理论风险。
+// 生产实测：close≠raw_close 的行占绝大多数，用 close 比 up_limit 会把封板面读没。
 func TestLimitRowsForUsesRawCloseBasis(t *testing.T) {
 	s := openStoreForTest(t)
 	defer s.Close()
@@ -157,8 +156,7 @@ func TestLimitRowsForUnknownAndIndexRows(t *testing.T) {
 	}
 }
 
-// TestLimitRowsForPriceTripleTriState 锁阶段1.5 新增三列的读法口径（2026-12-02 立项：
-// LimitRow 增 open/high/low）：
+// TestLimitRowsForPriceTripleTriState 锁新增三列 open/high/low 的读法口径：
 //  1. 有值 ⇒ 指针精确搬运（与两列限价同一三态约定，不经过度转换）；
 //  2. 列为 NULL ⇒ nil，不是指向 0 的指针——「没落库」不得读成「0 元」；
 //  3. 缺行语义不变：库里没有 (ts_code, trade_date) 行则键根本不存在。

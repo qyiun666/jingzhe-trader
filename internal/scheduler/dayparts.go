@@ -248,13 +248,10 @@ func pendingSellSet(ctx context.Context, d Deps, date string) (map[string]bool, 
 // stopLossTickets 逐只持仓：按价格型卖出规则（止损/移动止盈/止盈）判定，触发则建卖出指令单。
 // 返回本轮新增单（供发信）。
 //
-// 期间最高价**不在这里抬升**（2026-11-03 定参，原第 264-269 行的盘中 RaiseHighPrice 已删）：
-// 高点只由 EOD 路径以当日收盘价维护（pipeline.go 的 raiseHighWatermarks）。原来每 5 分钟
-// 用瞬时现价抬高点是"只升不降"的，一根上影线就能永久武装移动止盈基准——20261103 601328
-// 就是被 8.76 这个仅高出武装线 0.0044 元的盘中上影武装后，次日低开穿破 8.322 触发价、
-// 8.13 成交，+3.75% 浮盈翻成 -2.28% 实现。删除后 LastClose 与 HighPrice 同源（都是收盘口径），
-// 代价是移动止盈对一个收盘周期内的冲高回落不再反应；8% 硬止损与 15% 止盈不使用高点，
-// 盘中照常即时触发，下跌保护没有被削弱。
+// 期间最高价**不在这里抬升**：高点只由 EOD 路径以当日收盘价维护（pipeline.go 的
+// raiseHighWatermarks）。盘中用瞬时现价抬高点是"只升不降"的，一根上影线就能永久
+// 武装移动止盈基准。因此 LastClose 与 HighPrice 同源（都是收盘口径），代价是移动
+// 止盈对一个收盘周期内的冲高回落不再反应；硬止损与止盈不使用高点，盘中照常即时触发。
 func stopLossTickets(ctx context.Context, rc *observability.RunCtx, d Deps, date string,
 	holding []string, quoted map[string]quote.Quote, rp risk.RiskParams,
 	pending map[string]bool) ([]notify.TicketLine, error) {
@@ -330,7 +327,7 @@ func notifySell(ctx context.Context, rc *observability.RunCtx, d Deps, date stri
 
 // mailPending 17:00：下发指令单（drafted→issued）。
 //
-// M1 已取消（2026-10-23 组长定）：其内容与 18:00 M5 的【次日计划】+ 条件单参数重复。
+// M1 已取消：其内容与 18:00 M5 的【次日计划】+ 条件单参数重复。
 // IssueAll 仍必须执行——次日盘前 M2 的条件单参数与"已下发"状态都依赖它。
 func mailPending(ctx context.Context, rc *observability.RunCtx, d Deps) error {
 	date := rc.TradeDate()

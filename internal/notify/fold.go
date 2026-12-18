@@ -2,7 +2,7 @@
 //
 // 核心原则：
 //   - 邮件未启用不是 no-op：Send 显式落一条 mail:* 失败轨迹并返回 ErrNotConfigured；
-//   - 折行按字节（≤990）且不切断 UTF-8 多字节字符（§6-D8 / 附录 A）；
+//   - 折行按字节（≤990）且不切断 UTF-8 多字节字符；
 //   - urgent 告警立即发信，普通告警同 code 1 小时去重。
 package notify
 
@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 )
 
-// MaxLineBytes 邮件单行字节上限（RFC 5321 为 998，留 8 字节余量，附录 A）。
+// MaxLineBytes 邮件单行字节上限（RFC 5321 为 998，留 8 字节余量）。
 const MaxLineBytes = 990
 
 // ErrNotConfigured 邮件未启用或配置缺失（显式失败哨兵，errors.Is 判等）。
@@ -20,7 +20,7 @@ var ErrNotConfigured = errors.New("邮件未启用或收件人/发件人未配�
 
 // FoldLines 将正文按行折行：
 // 任一输出行字节数 ≤ MaxLineBytes，且绝不在 UTF-8 多字节字符中间截断。
-// 空输入返回空切片。纯函数（验收 §10.5-4）。
+// 空输入返回空切片。纯函数。
 func FoldLines(body string) []string {
 	if body == "" {
 		return nil

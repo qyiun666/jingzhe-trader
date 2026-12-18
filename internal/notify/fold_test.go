@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// ---------- 邮件折行：≤990 字节且不切断 UTF-8 多字节字符（§10.5-4）----------
+// ---------- 邮件折行：≤990 字节且不切断 UTF-8 多字节字符 ----------
 
 func checkFold(t *testing.T, input string) {
 	t.Helper()

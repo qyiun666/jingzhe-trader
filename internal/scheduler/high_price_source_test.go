@@ -11,7 +11,7 @@ import (
 	"jingzhe-trader/internal/store"
 )
 
-// 本文件钉住 2026-11-03 亏损复盘定下的两条调度侧口径：
+// 本文件钉住两条调度侧口径：
 //   [P0] 盘中扫描不得用瞬时现价抬升期间最高价（高点只归 EOD 收盘路径维护）。
 //   [P1] 流水线任务级超时随评审链整轮预算自动扩，两者不再各自为政。
 
@@ -20,10 +20,8 @@ type stubCfg map[string]string
 
 func (s stubCfg) GetString(key string) string { return s[key] }
 
-// TestIntradayScanNeverRaisesHighPrice 旧实现每 5 分钟 RaiseHighPrice(现价)，只升不降，
-// 一根上影线就能永久武装移动止盈基准 —— 20261103 601328 的成本 8.26、盘中高点 8.76
-// 仅高出 6% 武装线 0.0044 元，次日低开穿破触发价 8.322、8.13 成交，+3.75% 浮盈翻成
-// -2.28% 实现（其中执行滑价就占 -19.2 元）。
+// TestIntradayScanNeverRaisesHighPrice 旧实现每 5 分钟用现价抬升最高价，只升不降，
+// 一根上影线就能永久武装移动止盈基准，次日低开即触发止盈卖单、浮盈变实亏。
 //
 // 用例按同一形状反着钉：现价先冲 +10%（不触 15% 止盈），再回到 -4%。
 //   - 旧实现：高点被抬到 11.00 ⇒ 触发线 11.00×0.95=10.45，现价 9.60 已穿破，且
@@ -112,7 +110,7 @@ func TestIntradayScanNeverRaisesHighPrice(t *testing.T) {
 
 // TestPipelineTimeoutFollowsReviewDeadline 评审链整轮预算被调大时，流水线任务级超时
 // 必须跟着扩：否则调度器先掐死任务，评审的失败行与 LLM_FAILED 降级来不及落库
-// （agent_issues #14 的 20261030：20 只候选 value 阶段整体消失，当天轨迹看不出原因）。
+// （20 只候选的 value 阶段曾整体消失，当天轨迹看不出原因）。
 func TestPipelineTimeoutFollowsReviewDeadline(t *testing.T) {
 	pipelineTimeout := func(cfg stubCfg) int {
 		t.Helper()

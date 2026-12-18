@@ -37,7 +37,7 @@ func (l *Ledger) Assets(ctx context.Context, tradeDate string) (model.Assets, er
 		bar, err := l.st.ScreenRepo().LatestBarAt(ctx, pos.TsCode, tradeDate)
 		if err != nil {
 			// 无日线不是数据库故障：长期停牌超过保留窗、退市、手工同步进来的
-			// ETF/代码笔误都会走到这里。以前整条资产读取硬失败，会连带
+			// 代码/笔误会走到这里。以前整条资产读取硬失败，会连带
 			// 风控参数、早盘计划、日报全部失败；现在按成本价回退并显式留痕。
 			if errors.Is(err, sql.ErrNoRows) {
 				observability.S().Warnw("持仓无可用日线，市值回退成本价",

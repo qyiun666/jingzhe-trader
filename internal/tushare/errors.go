@@ -1,8 +1,8 @@
 // Package tushare Tushare HTTP 适配层（L2）。
 //
 // 职责：限流 + 错误分类 + 指数退避重试 + 将返回值解码为 model 类型。
-// 外部 IO 只在适配层；store/业务层禁止 net/http（ARCHITECTURE §1.2）。
-// money/price 一律 model.Fen；float→Fen 边界集中在 decode.go（§11.4）。
+// 外部 IO 只在适配层；store/业务层禁止 net/http。
+// money/price 一律 model.Fen；float→Fen 边界集中在 decode.go。
 package tushare
 
 import (
@@ -10,7 +10,7 @@ import (
 	"fmt"
 )
 
-// Kind 错误分类（ARCHITECTURE §11.1）。
+// Kind 错误分类。
 type Kind int
 
 const (
@@ -63,7 +63,7 @@ var (
 	ErrTransient = errors.New("tushare transient error")
 )
 
-// Classify 根据 Tushare 错误码分类（实测结论见 docs/tech-constraints.md §2.3）。
+// Classify 根据 Tushare 错误码分类（按实测响应码）。
 //
 //	永久（不重试）：40101 接口名错 / 40203 无权限 / 403xx 权限积分 / 426xx 无权限申请
 //	频率（整窗等待）：42901 每分钟访问次数超限

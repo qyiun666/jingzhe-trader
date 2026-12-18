@@ -106,7 +106,7 @@ func TestRaiseHighPriceMonotonic(t *testing.T) {
 }
 
 // TestUpsertPositionFirstOpenDateMonotonic first_open_date 只写不擦：空值表示"不知道建仓日"，
-// 绝不允许把库里既有的日期清掉（agent_issues #12-B：组合同步整列覆盖 → 持有期算成未知 →
+// 绝不允许把库里既有的日期清掉（组合同步整列覆盖 → 持有期算成未知 →
 // 最小持有期保护失效 → 每天生成淘汰刚买入持仓的错误卖出单）。改日期必须显式给新值。
 func TestUpsertPositionFirstOpenDateMonotonic(t *testing.T) {
 	s := openStoreForTest(t)

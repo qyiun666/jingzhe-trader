@@ -306,7 +306,7 @@ func TestRetentionWorksOnUnmigratedDailyBar(t *testing.T) {
 	}
 }
 
-// TestAuditSchemaDetectsColumnDrift 列级清点（agent_issues #8 的机制化）：
+// TestAuditSchemaDetectsColumnDrift 列级清点（防表级一致但列漂移）：
 // 旧库缺"后来加的列"时表级清点报的是"一致"（假绿），列级必须点名；
 // ensureColumns 只补可回填的（带默认值/可空），遗留列只报不删。
 func TestAuditSchemaDetectsColumnDrift(t *testing.T) {

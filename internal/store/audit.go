@@ -13,15 +13,15 @@ import (
 // SchemaAudit 库结构与现役 schema 的差异清点结果。
 //
 // 为什么需要它：建表 DDL 全是 `IF NOT EXISTS`，只做加法。一次跨版本重写之后，
-// 旧二进制留下的表与索引会永远躺在库里 —— 既占空间（2026-09-15 实测：一个开发库
-// 31MB 里 16 张 0 行废表 + 2 个与主键重复的索引占了 16MB），又让"这张表还有人读吗"
+// 旧二进制留下的表与索引会永远躺在库里 —— 既占空间（实测一个开发库 31MB 里
+// 16 张 0 行废表 + 2 个与主键重复的索引占了 16MB），又让"这张表还有人读吗"
 // 无法回答。这里只清点、不自动删：删表是不可逆动作，交给人拿这份清单决定。
 type SchemaAudit struct {
 	LegacyTables  []string // 库里有、现役 schema 里没有的表
 	MissingTables []string // 现役 schema 里该有、库里没有的表
 	LegacyIndexes []string // 库里有、现役 schema 里没有的具名索引
-	// MissingColumns / LegacyColumns 用 "表名.列名" 定位（issue #8 教训：表级一致
-	// 不代表列级一致，gear 事故里表清点报的就是"一致"）。缺列若带 AddDDL 已在启动期
+	// MissingColumns / LegacyColumns 用 "表名.列名" 定位（表级一致
+	// 不代表列级一致，表级清点会误报"一致"）。缺列若带 AddDDL 已在启动期
 	// ensureColumns 补过，仍出现在这里的就是补不了的（主键 / NOT NULL 无默认），
 	// 只能走离线重建；遗留列只点名不删除 —— 删列不可逆，跟删表同一判据。
 	MissingColumns []string // 现役列清单里该有、库里没有的列

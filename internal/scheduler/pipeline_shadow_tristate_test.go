@@ -15,11 +15,11 @@ import (
 	"jingzhe-trader/internal/store"
 )
 
-// 影子三态在**数据面**上的可分性（派工 20261112 §三）。
+// 影子三态在**数据面**上的可分性。
 //
 // screener 包测的是 SectorShadowBrief() 返回什么串；本文件测的是那一串穿过
-// writeScreenSnapshot 之后 run_trace.detail 里到底有没有那个键 —— 组长实际读的就是这一行，
-// 11-10 的坑也正是在这一行上看不见。三格必须给出三种可分辨的载荷：
+// writeScreenSnapshot 之后 run_trace.detail 里到底有没有那个键，三格必须给出
+// 三种可分辨的载荷：
 //
 //	① 开关关闭（清单 nil）        → 无 sector_shadow_brief 键，整段与旧载荷逐字节相同
 //	② 关闸互斥（RegimeClosed）    → 无键（维持现状）

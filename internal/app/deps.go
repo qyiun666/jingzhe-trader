@@ -81,7 +81,7 @@ func BuildRuntime(ctx context.Context, st *store.Store, cfg *config.Config) (*Ru
 	// 未启用时不回落成"规则说了算"—— 那等于把刚拆掉的均线/综合分门槛装回来。
 	llmClient := llm.NewClient(cfg.GetString("llm.api_key"), cfg.GetString("llm.base_url"),
 		cfg.GetString("llm.model"), cfg.GetString("llm.search_context_size"), nil)
-	// 评审链的整轮/单条时限与批大小由配置注入（agent_issues #14）：旧形状是编译期常量
+	// 评审链的整轮/单条时限与批大小由配置注入：旧形状是编译期常量
 	// 12min 整轮 + 10min 单条，任一证据 prompt 用满就吃光整轮预算、第 2 次重问必然
 	// 看见 ctx 已 Done。装配期已校验三键范围与"单条 < 整轮"，流水线任务级超时
 	// 也随整轮预算自动扩（scheduler.pipelineJobTimeout），三者不再各自为政。
@@ -260,7 +260,7 @@ func validateEnums(cfg *config.Config) error {
 	if v := cfg.GetInt("signal.rank_out_buffer_n"); v < 0 {
 		return fmt.Errorf("signal.rank_out_buffer_n=%d 非法（合法 ≥0，0=保留带与 TopN 等深）", v)
 	}
-	// 2026-11-03 定参的三个买入侧开关/阈值。布尔两键单独再解析一遍：GetBool 对拼错的
+	// 买入侧开关/阈值。布尔两键单独再解析一遍：GetBool 对拼错的
 	// 值按 false 处理，而这里 false 与 true 是相反的政策（停买 vs 试探买），
 	// 静默落错边等于"配置写错了系统替你做主还不吭声"。
 	for _, key := range []string{"signal.weak_buy_enabled", "signal.rank_out_weak_enabled"} {
@@ -272,7 +272,7 @@ func validateEnums(cfg *config.Config) error {
 	}
 	// 摩擦闸的预估持有期超额。0 是**默认且有意的值**（无显著归因证据 = 全拦），
 	// 所以这里不设 RefuseZero；上限 0.2 挡的是把百分数当小数写（20 而不是 0.20）
-	// ——那种量纲事故的后果是"闸永久放行"，比关掉闸更难被发现。
+	// ——那种量纲错误的后果是"闸永久放行"，比关掉闸更难被发现。
 	if raw := strings.TrimSpace(cfg.GetString("signal.expected_excess_pct")); raw != "" {
 		v, err := strconv.ParseFloat(raw, 64)
 		if err != nil || v < 0 || v > 0.2 {
@@ -295,10 +295,9 @@ func validateEnums(cfg *config.Config) error {
 			return fmt.Errorf("screen.gate_confirm_days=%q 非法（合法 0..10，0/1=即时转强）", raw)
 		}
 	}
-	// 评审链三个预算键（agent_issues #14）。单条时限必须**严格小于**整轮：
-	// 10-09/10-30 两次事故的形状就是单条 10min 贴着整轮 12min，任一条用满就吃光
-	// 整轮预算，第 2 次重问必然看见 ctx 已 Done。llm.WithTimeouts 对越界是静默忽略，
-	// 那等于把事故原因藏在被忽略的配置里——所以同一条判据挪到装配期，直接拒绝启动。
+	// 评审链三个预算键。单条时限必须**严格小于**整轮：
+	// 单条 10min 贴着整轮 12min 时，任一条用满就吃光整轮预算，第 2 次重问必然看见
+	// ctx 已 Done。llm.WithTimeouts 对越界是静默忽略，所以同一条判据挪到装配期，直接拒绝启动。
 	reviewDeadline := 0
 	if raw := strings.TrimSpace(cfg.GetString("llm.review_deadline_min")); raw != "" {
 		v, err := strconv.Atoi(raw)

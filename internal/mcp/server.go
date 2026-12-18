@@ -16,7 +16,7 @@ import (
 // maxRequestBytes 单个 MCP 请求体上限（1MB）：调用均为小 JSON，超限即拒绝。
 const maxRequestBytes = 1 << 20
 
-// Server MCP 对外服务：/healthz 免鉴权，/mcp 需 Bearer 令牌（§10.6-2/7）。
+// Server MCP 对外服务：/healthz 免鉴权，/mcp 需 Bearer 令牌。
 type Server struct {
 	deps      *Deps
 	apiToken  string
@@ -27,7 +27,7 @@ type Server struct {
 }
 
 // New 构造 MCP 服务。deps 必须由组合根（internal/app.Runtime）装配完成。
-// apiToken 为空时直接返回错误（拒绝无令牌启动，验收 §10.6-7）。
+// apiToken 为空时直接返回错误（拒绝无令牌启动）。
 func New(deps Deps, apiToken string) (*Server, error) {
 	if apiToken == "" {
 		return nil, fmt.Errorf("MCP 服务拒绝启动：server.api_token 为空（外部 agent 无令牌不可接入）")

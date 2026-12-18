@@ -60,7 +60,7 @@ func seedBar(t *testing.T, s *store.Store, tsCode, date string, rawClose model.F
 	}
 }
 
-// TestTicketRequiredFields 对应验收 #9：7 个必填字段缺失即拒绝生成。
+// TestTicketRequiredFields：7 个必填字段缺失即拒绝生成。
 func TestTicketRequiredFields(t *testing.T) {
 	s, _ := openLedger(t)
 	svc := NewService(s)
@@ -109,7 +109,7 @@ func TestTicketRequiredFields(t *testing.T) {
 	}
 }
 
-// TestReportFillIdempotent 对应验收 #10：同一 ticket_id 连续回执两次，fill 一行、position 只加一次。
+// TestReportFillIdempotent：同一 ticket_id 连续回执两次，fill 一行、position 只加一次。
 func TestReportFillIdempotent(t *testing.T) {
 	s, led := openLedger(t)
 	ctx := context.Background()
@@ -163,7 +163,7 @@ func TestReportFillIdempotent(t *testing.T) {
 	}
 }
 
-// TestReportFillFailureRollsBack 对应验收 #11：写库失败 → ReportFill 返回 error，position 与现金不变。
+// TestReportFillFailureRollsBack：写库失败 → ReportFill 返回 error，position 与现金不变。
 func TestReportFillFailureRollsBack(t *testing.T) {
 	s, led := openLedger(t)
 	ctx := context.Background()
@@ -237,7 +237,7 @@ func TestReportFillFailureRollsBack(t *testing.T) {
 	}
 }
 
-// TestSettleT1 对应验收 #12：settle 后 available_qty 增加、today_bought 归零。
+// TestSettleT1：settle 后 available_qty 增加、today_bought 归零。
 func TestSettleT1(t *testing.T) {
 	s, led := openLedger(t)
 	ctx := context.Background()
@@ -347,7 +347,7 @@ func TestSellFill(t *testing.T) {
 	}
 }
 
-// TestAssetsMarketValue 对应验收 #13：市值现算；停牌股取停牌前收盘。资产不落库。
+// TestAssetsMarketValue：市值现算；停牌股取停牌前收盘。资产不落库。
 func TestAssetsMarketValue(t *testing.T) {
 	s, led := openLedger(t)
 	ctx := context.Background()
@@ -380,8 +380,8 @@ func TestAssetsMarketValue(t *testing.T) {
 }
 
 // TestAssetsFallbackCostWhenNoBar 持仓在 ≤tradeDate 完全无日线（长期停牌超过保留窗、
-// 退市、手输代码、未同步 ETF）时，资产读取不得整链硬失败：按成本价回退并落
-// alert:ASSET_NO_BAR 轨迹（agent_issues #3 残余口径）。
+// 退市、手输代码、未同步代码）时，资产读取不得整链硬失败：按成本价回退并落
+// alert:ASSET_NO_BAR 轨迹。
 func TestAssetsFallbackCostWhenNoBar(t *testing.T) {
 	s, led := openLedger(t)
 	ctx := context.Background()
@@ -420,7 +420,7 @@ func TestAssetsFallbackCostWhenNoBar(t *testing.T) {
 	}
 }
 
-// TestInitialCapitalWriteOnce 对应验收 #14：第二次 sync_portfolio 不覆盖本金，有 action_log 拒绝记录。
+// TestInitialCapitalWriteOnce：第二次 sync_portfolio 不覆盖本金，有 action_log 拒绝记录。
 func TestInitialCapitalWriteOnce(t *testing.T) {
 	s, led := openLedger(t)
 	ctx := context.Background()
@@ -538,11 +538,10 @@ func TestTransitionIllegal(t *testing.T) {
 	// 流转留痕已改为运行日志（action_log 表本次删除）；"流转是否落库"由上面的回读断言承担。
 }
 
-// TestSyncPortfolioKeepsFirstOpenDate 生产事故回归（agent_issues #12-B）：
+// TestSyncPortfolioKeepsFirstOpenDate 生产故障回归：
 // 券商口径的持仓同步不带建仓日，整列覆盖把既有建仓日擦成空 →
 // signal 算不出持有天数（-1）→ 最小持有期豁免失效 → 每天生成淘汰刚买入持仓的卖出单。
-// 20261015 11:00 与 11:24 两次 sync_portfolio(positions=2) 正是把 600704/601766 擦掉的现场，
-// 这里用同一序列复现：建仓 → 同步校准 → 建仓日必须原地不动。
+// 这里复现：建仓 → 同步校准 → 建仓日必须原地不动。
 func TestSyncPortfolioKeepsFirstOpenDate(t *testing.T) {
 	s, led := openLedger(t)
 	ctx := context.Background()
@@ -588,7 +587,7 @@ func TestSyncPortfolioOpenDateRules(t *testing.T) {
 	s, led := openLedger(t)
 	ctx := context.Background()
 
-	// 一、建仓日已丢失（本次事故留下的脏数据）→ 按同步日补齐，保护立刻回来
+	// 一、建仓日已丢失（历史脏数据）→ 按同步日补齐，保护立刻回来
 	lost := "sh601766"
 	tkLost := seedTicketOn(t, s, lost, model.DirBuy, 100, model.FromFloat(6.39), "20261015")
 	if _, err := led.ReportFill(ctx, FillRequest{TicketID: tkLost.ID, Qty: 100, Price: model.FromFloat(6.39)}); err != nil {
@@ -731,9 +730,9 @@ func TestReportFillNeverLosesOpenDate(t *testing.T) {
 	}
 }
 
-// TestReportFillOpenDateUsesFillDate 建仓日取实际成交日（agent_issues #13 根因）：
-// 2026-10-23 的 601328 是 10-22 签发的跨日单，回执时用 t.TradeDate 会把建仓日写成
-// 10-22，最小持有期少算一天。四类路径各守一条：跨日、同日、空值回落、清仓后重开。
+// TestReportFillOpenDateUsesFillDate 建仓日取实际成交日：
+// 跨日单（前一天签发、次日成交）回执时用 t.TradeDate 会把建仓日写成签发日，
+// 最小持有期少算一天。四类路径各守一条：跨日、同日、空值回落、清仓后重开。
 func TestReportFillOpenDateUsesFillDate(t *testing.T) {
 	s, led := openLedger(t)
 	ctx := context.Background()
@@ -816,7 +815,7 @@ func TestReportFillRejectsMalformedFillDate(t *testing.T) {
 	}
 }
 
-// TestSyncPortfolioRejectsUnitErrorPrice 复现 20261015 的量纲事故（agent_issues #12-A）：
+// TestSyncPortfolioRejectsUnitErrorPrice 复现量纲单位错误：
 // 券商口径 5.07 元的成本被传成 507。成本一旦被写进 position，止损线就变成 507×0.92≈466 元，
 // 之后每轮扫描都判"已跌破止损"，直接误发 M3 紧急邮件惊扰用户。
 // 防呆必须落在动账本之前：持仓行、本金、现金锚点一处都不许留下痕迹。
@@ -914,7 +913,7 @@ func TestReportFillRejectsUnitErrorPrice(t *testing.T) {
 	}
 }
 
-// TestSyncPortfolioRequiresCostForHoldings 有持仓必须给成本（组长 20261016 定 cost_price 必填）：
+// TestSyncPortfolioRequiresCostForHoldings 有持仓必须给成本（cost_price 必填）：
 // 缺了会落 0 成本，止损线被算成 0×(1−8%)=0，永不下穿——价格型退出保护静默消失，
 // 比量纲传错更隐蔽（单位错至少还有 M3 误报能暴露）。已卖光的行（total_qty=0）不给成本必须放行：
 // 它既没持仓也没止损，硬要成本只会逼调用方往闭合行里编一个没人核对过的数字。

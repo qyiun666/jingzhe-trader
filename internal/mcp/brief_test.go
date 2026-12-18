@@ -10,7 +10,7 @@ import (
 )
 
 // TestBriefTicketsPendingIncludesUnexpiredFromPreviousDay 回归：前一晚签发、有效期覆盖今日的
-// 指令单必须计入 tickets_pending。按当日 trade_date 数会把昨晚的单显示成 0（2026-10-23 组长指出）。
+// 指令单必须计入 tickets_pending。按当日 trade_date 数会把昨晚的单显示成 0。
 func TestBriefTicketsPendingIncludesUnexpiredFromPreviousDay(t *testing.T) {
 	ts, st, cleanup := newTestServerWithStore(t)
 	defer cleanup()
