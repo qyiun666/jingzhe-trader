@@ -482,12 +482,12 @@ func TestLimitBriefTopTenAndLengthBound(t *testing.T) {
 		t.Errorf("未标注实列只数：%q", got)
 	}
 	if n := utf8.RuneCountInString(got); n > 600 {
-		t.Errorf("%d 字符，超过裁定【5】的 600 上限", n)
+		t.Errorf("%d 字符，超过 600 字符上限", n)
 	}
 	// 10 与 600 在这里刻意写死：引用 limitBriefTop/limitBriefMax 会让断言跟着常量一起漂，
 	// 把"改掉预算"这种语义变更判成绿灯。
 	if strings.Count(got, "blocked_limit_up") != 10 {
-		t.Errorf("条目数不是裁定【5】的 10：%d", strings.Count(got, "blocked_limit_up"))
+		t.Errorf("条目数不是 10：%d", strings.Count(got, "blocked_limit_up"))
 	}
 
 	// 条目长得连一只都放不下：兜底句仍须报全总数与四档计数，且不得半条记录。
@@ -503,7 +503,7 @@ func TestLimitBriefTopTenAndLengthBound(t *testing.T) {
 		t.Errorf("兜底句不对：%q", fallback[:80])
 	}
 	if n := utf8.RuneCountInString(fallback); n > 600 {
-		t.Errorf("兜底句 %d 字符，超过裁定【5】的 600 上限", n)
+		t.Errorf("兜底句 %d 字符，超过 600 字符上限", n)
 	}
 	if strings.Contains(fallback, "blocked_limit_up") {
 		t.Errorf("兜底句里不得留半条记录：%q", fallback)
@@ -563,7 +563,7 @@ func TestLimitBriefProductionShapeFitsBudget(t *testing.T) {
 	n := utf8.RuneCountInString(got)
 	t.Logf("生产形态实测：列满 10 条 = %d 字符（上限 600）", n)
 	if n > 600 {
-		t.Errorf("生产形态已撞上限，预算需报组长重议：%d 字符", n)
+		t.Errorf("生产形态超出 600 字符上限，需重议预算：%d 字符", n)
 	}
 	if strings.Count(got, "blocked_limit_down/close_only") != 10 {
 		t.Errorf("生产形态应能列满 10 条：%q", got)
@@ -718,7 +718,7 @@ func TestLimitBriefProductionShapeWithSealsFitsBudget(t *testing.T) {
 	n := utf8.RuneCountInString(got)
 	t.Logf("形态接入后生产形态实测：列满 10 条 = %d 字符（上限 600）", n)
 	if n > 600 {
-		t.Errorf("生产形态撞上限，预算需报组长重议：%d 字符", n)
+		t.Errorf("生产形态超出 600 字符上限，需重议预算：%d 字符", n)
 	}
 	if strings.Count(got, "blocked_limit_down/close_only") != 10 {
 		t.Errorf("应能列满 10 条: %q", got)
