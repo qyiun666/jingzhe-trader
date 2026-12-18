@@ -2,17 +2,17 @@ package llm
 
 // 提示词全部集中在这个文件：四条证据 prompt + 一条决策 prompt，都是"一次问一整批"。
 //
-// 联网边界（2026-10-09 实测，覆盖 2026-09-03 的旧结论）：
-//   - 本系统当前没有任何可用的检索能力，四条证据与决策一律不联网：把 web_search 挂进
-//     /v1/responses 的请求并不会让检索发生 —— 换 input 形态、换检索档（low/medium/high）、
-//     加 tool_choice、加 include 都试过，响应里从来没有检索条目，模型自陈"当前环境没有联网检索工具"。
+// 联网边界：本系统当前没有任何可用的检索能力，四条证据与决策一律不联网：
+//   - 把 web_search 挂进 /v1/responses 的请求并不会让检索发生 —— 换 input 形态、换检索档
+//     （low/medium/high）、加 tool_choice、加 include 都试过，响应里从来没有检索条目，
+//     模型自陈"当前环境没有联网检索工具"。
 //   - 而 prompt 一旦声称"你会拿到 web_search 工具"，20 只批次稳定地把工具调用写成 <｜｜DSML｜｜
 //     标签文本返回（JSON 解析全批失败），个别批次则直接编造"检索未见风险公告"这类根本没
 //     发生过的结论 —— 后者比失败更危险，它会进决策。
 //   - 所以 news 维度改成"只讲价格侧线索、无公告数据"的口径；每个不联网的维度都明说
 //     "本维度不检索"，不写这一句，模型会以为自己在断网条件下应该硬猜。
-//   - 历史上那句"high 问不出就降到 low 再问一次"已证伪并删除（2026-09-04）：不是档位不答，
-//     是请求没传 max_output_tokens，默认输出预算被 reasoning 吃满，整批 JSON 写到一半就停了
+//   - "high 问不出就降到 low 再问一次"是错误的方向：不是档位不答，而是请求不传
+//     max_output_tokens 时默认输出预算被 reasoning 吃满，整批 JSON 写到一半就停了
 //     （见 client 的 maxOutputTokens）。
 
 // prompt_key 取值（进 run_trace 的 subject：llm:<标的>:<prompt_key>，与交易日组成唯一键）。
@@ -31,9 +31,8 @@ type PromptSpec struct {
 	System string
 	Search bool
 	// Degradable 本维度问不出来时，允许"降权继续"而不是把该标的判成评审失败。
-	// 只有 value 打上它（2026-11-03 组长定参⑤）：它的输入是 daily_basic 的 PE/PB
-	// 截面，属于"数据可能没同步"的维度，10-30 那次整批 value 超时把 20 只候选全部
-	// 判成失败、当日零计划，代价远大于少看一个维度。
+	// 只有 value 打上它：它的输入是 daily_basic 的 PE/PB 截面，属于"数据可能没同步"
+	// 的维度；整批 value 超时会把全部候选判成失败、当日零计划，代价远大于少看一个维度。
 	// tech/news/sector 保持"没问出来就不批"：它们各自挡的是走势、退市立案、板块冲击
 	// 这类会直接改变结论的风险，缺一个就是缺一个否决权（TestReviewFailedPromptIsRetried
 	// 锁的正是这条不变量）。
@@ -58,10 +57,8 @@ const offlineClause = `本维度不联网、不检索：只能用我在消息里
 
 // EvidencePrompts 评审维度的定义与顺序（决策 prompt 按此顺序拼装结论）。
 //
-// 2026-10 评估过把 news 并入 tech（5 次调用 → 4 次）：未采纳。
-// 四条证据现已并行，合并省不到延迟；news 的"无数据 → unknown，不等于干净"是独立语义，
-// 并进技术维度后会被趋势结论盖住，价格异常那条否决线随之失效。省约 20% token
-// 换决策语义变化，在没有归因数据前不划算。
+// 不把 news 并入 tech：四条证据现已并行，合并省不到延迟；news 的"无数据 → unknown，
+// 不等于干净"是独立语义，并进技术维度后会被趋势结论盖住，价格异常那条否决线随之失效。
 var EvidencePrompts = []PromptSpec{
 	{Key: KeyTech, Title: "技术形态", System: evidenceShared + "\n" + offlineClause + `
 本次维度：技术形态。只依据给出的 20 日窗口指标判断趋势质量：

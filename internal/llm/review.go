@@ -27,8 +27,8 @@ const (
 // Reviewer 买入决策者：四条证据 prompt + 一条决策 prompt，**每条整批问一次**。
 //
 // 四条硬约定：
-//   - 一次调用覆盖当日全部候选（用户拍板：筛选后一次性发过去）。逐只问会把 5 条 prompt
-//     变成 5N 次调用，联网那条还要把上下文重烧 N 遍；
+//   - 一次调用覆盖当日全部候选（筛选后一次性发过去）。逐只问会把 5 条 prompt
+//     变成 5N 次调用，上下文还要重烧 N 遍；
 //   - 每条 prompt 每标每日只问一次：先查当日这条 llm 轨迹，命中即复用，重跑只问没答过的那几只；
 //   - 证据没问出来的标的 → 不批（Failed=true），绝不拿残缺证据凑一个决策；
 //   - 未启用（llm.enabled=false）→ 一律不批。没有决策者时偷偷退回规则信号，
@@ -313,7 +313,7 @@ func (r *Reviewer) reviewEvidence(ctx context.Context, req signal.BatchRequest, 
 				continue
 			}
 			// 可降权维度（只有 value）缺失 → 不判失败，改为把"这一维缺了"明确告诉决策
-			// prompt（2026-11-03 定参⑤）。不写这句话就是静默减维：模型会拿三条证据
+			// prompt。不写这句话就是静默减维：模型会拿三条证据
 			// 凑一个看起来完整的结论，比少一个维度更危险。
 			// 该标的这条 prompt 的 failed 行仍然保留，当日重跑会补问它。
 			if o.spec.Degradable {
@@ -476,13 +476,13 @@ type askAsk struct {
 // decode 由调用方给（每次尝试都从空白的接收结构开始，避免上一次的半成品混进来）。
 // 全部尝试都失败时，给这批每个标的各记一条失败行，并返回汇总错误。
 //
-// 为什么允许重问同一问（实测 2026-09-04，同一批 6 只票）：失败分三类，都不代表
+// 为什么允许重问同一问（同一批 6 只票的实测形态）：失败分三类，都不代表
 // "模型判断过并且给了答案" —— ① 传输层没拿到响应；② status=completed 但 output 里
 // 没有 message 条目（out=368 全是 reasoning，模型空手收尾）；③ 给了正文但 JSON 半截。
 // 重问不会把"没结论"粉饰成"有结论"：三次都没结论就逐标的记失败行，
 // 调度器据此落 LLM_FAILED urgent 告警，当日零计划是看得见、可 trigger_task 补跑的。
 //
-// 与之相对，以前那套"按检索档轮流问"（high 问不出降 low）已经删掉：它是对②③的误诊，
+// 与之相对，"按检索档轮流问"（high 问不出降 low）是错误的方向：它是对②③的误诊，
 // 真因之一是请求没传 max_output_tokens（见 client 的 maxOutputTokens），
 // 另一个成因（空手收尾）与检索档无关。
 const askAttempts = 3
@@ -494,9 +494,9 @@ func (r *Reviewer) ask(ctx context.Context, a askAsk, decode func(string) error)
 			observability.S().Warnw("prompt 未问出结果，重问同一问",
 				"prompt", a.spec.Key, "date", a.date, "attempt", attempt, "of", askAttempts,
 				"codes", len(a.items), "err", clip(lastErr.Error(), 200))
-			// 重问前先算预算：这是 20261030 那 20 条 value 失败的真因修复。
-			// 原来直到 pauseBeforeRetry 才发现 ctx 已 Done，失败原因被写成
-			// "重试第 2 次前上下文已取消"，把"预算根本不够再问一次"误诊成"模型抖动"。
+			// 重问前先算预算：不要等到 pauseBeforeRetry 才发现 ctx 已 Done，
+			// 否则失败原因会被写成"重试第 2 次前上下文已取消"，把"预算根本不够再问一次"
+			// 误诊成"模型抖动"。
 			if berr := r.retryBudgetOK(a, attempt); berr != nil {
 				observability.S().Warnw("剩余评审预算不足，停止重问",
 					"prompt", a.spec.Key, "date", a.date, "attempt", attempt, "err", berr.Error())

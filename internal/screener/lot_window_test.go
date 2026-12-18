@@ -7,16 +7,16 @@ import (
 	"jingzhe-trader/internal/risk"
 )
 
-// TestLotWindowRejectsUnorderableCandidates 整手量化空洞（20261104 策略 B1）。
+// TestLotWindowRejectsUnorderableCandidates 整手量化空洞。
 //
-// 缺陷形态：漏斗过去只判"一手 ≤ 单票上限"，而风控在金额定稿后还判"金额 ≥ 单笔下限"，
-// 申报量又必须是 100 股的整数倍。弱势档的窗口 [880.34, 1,173.78] 只有 293 元宽，
-// 整手步距 100×price，于是大量价格在窗口里一个整数倍都落不进去。
+// 缺陷形态：若漏斗只判"一手 ≤ 单票上限"，而风控在金额定稿后还判"金额 ≥ 单笔下限"，
+// 且申报量必须是 100 股的整数倍，弱势档的窗口 [880.34, 1,173.78] 只有 293 元宽、
+// 整手步距 100×price，就会有大量价格在窗口里一个整数倍都落不进去。
 //
-// 数据取自 11-03 实跑 screen:topn 的 20 只候选（slot_fen=117378）：其中 13 只不可下单，
-// 11-04 的决策留痕里模型已经自己写出了这件事（九芝堂 8.37 元：
-// "一手843元低于单笔下限880.34元，200股又超单票上限…无法合规建仓"）。
-// 这条测试的作用是把"实测 13/20"钉成一个数字，改回旧口径时它会红。
+// 样本取自弱势档实跑 screen:topn 的 20 只候选（slot_fen=117378）：其中 13 只不可下单，
+// 当时决策留痕里模型已自己写出了这件事（如 8.37 元股："一手843元低于单笔下限880.34元，
+// 200股又超单票上限…无法合规建仓"）。
+// 这条测试把"实测 13/20"钉成一个数字，改回旧口径时它会红。
 func TestLotWindowRejectsUnorderableCandidates(t *testing.T) {
 	capFen := model.Fen(117378) // 1,173.78 元（弱势档单票上限 10%）
 	minFen := risk.MinAmountFor(capFen, true)
@@ -24,7 +24,7 @@ func TestLotWindowRejectsUnorderableCandidates(t *testing.T) {
 		t.Fatalf("弱势档单笔下限应为约 880.34 元，实际 %s 元（口径变了必须同步下面的表）", minFen)
 	}
 
-	orderable := []int64{345, 513, 885, 1014, 528, 983, 1051}          // 民生/仁和/川能/九洲/宁医/英特/德昌
+	orderable := []int64{345, 513, 885, 1014, 528, 983, 1051}                          // 民生/仁和/川能/九洲/宁医/英特/德昌
 	hollow := []int64{833, 627, 395, 735, 702, 693, 628, 621, 622, 713, 651, 837, 436} // 其余 13 只
 
 	for _, price := range orderable {
@@ -48,12 +48,12 @@ func TestLotWindowRejectsUnorderableCandidates(t *testing.T) {
 	}
 }
 
-// TestLotWindowETFCostGranularity ETF 补口正是因为这个口径才成立：一手几十到一百多元，
-// 整手步距远小于窗口宽度，任何名义额都落得进去。
+// TestLotWindowETFCostGranularity 低价品种（一手几十到一百多元）的整手步距远小于窗口宽度，
+// 任何名义额都落得进去。
 func TestLotWindowETFCostGranularity(t *testing.T) {
 	capFen := model.Fen(117378)
 	minFen := risk.MinAmountFor(capFen, true)
-	for _, price := range []int64{62, 65, 74, 79, 126, 134} { // 白名单 7 只的 11-04 现价（分）
+	for _, price := range []int64{62, 65, 74, 79, 126, 134} { // 低价样例现价（分）
 		if ok, why := affordableStage(model.Fen(price), capFen, minFen); !ok {
 			t.Errorf("ETF 一手 %d 分应可下单，实际被拒：%q", price, why)
 		}

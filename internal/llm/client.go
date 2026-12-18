@@ -3,8 +3,7 @@
 // 原则：LLM 是买入决策者（标的与数量），风控只做硬截断；
 // 失败必须显式落库并告警，绝不把失败标成"已分析"。
 //
-// 协议：只用 /v1/responses（不是 /chat/completions）。实测 deepseek-v4-flash 的
-// web_search 工具只挂在 Responses API 上，chat 协议侧确实没有联网能力。
+// 协议：只用 /v1/responses（不是 /chat/completions）。
 package llm
 
 import (
@@ -23,10 +22,9 @@ import (
 
 // maxOutputTokens 单次补全的输出预算。
 //
-// 实测（2026-09-04）该接口 `max_output_tokens` 合法区间 [1, 393216]，而本文件以前
-// 从不传这个字段——不传时服务端给的默认额度会被 reasoning token 先吃掉一大半
-// （一问 6 只票、out=4805 里 reasoning 占 3057），整批 JSON 就写到一半停了。
-// 表现是"评审未问出结果"，真因是输出预算，与模型听不听话无关。
+// 该接口 `max_output_tokens` 合法区间 [1, 393216]；不传时服务端给的默认额度会被
+// reasoning token 先吃掉一大半（一问 6 只票、out=4805 里 reasoning 占 3057），
+// 整批 JSON 就写到一半停了。表现是"评审未问出结果"，真因是输出预算，与模型听不听话无关。
 // 取 131072：一批 TopN=20 只、每只 300 字理由也远远用不完，且计费按实际产出。
 const maxOutputTokens = 131072
 
@@ -109,7 +107,7 @@ type responseResp struct {
 // 服务端 5xx。只有这一类值得原样重问一次。
 //
 // 与之相对：status 不是 completed、正文残缺、少答标的，都是"问到了但没答合契约"，
-// 再问一遍不会有别的结局 —— 以前的"截断"其实是没传 max_output_tokens，见上面的常量。
+// 再问一遍不会有别的结局 —— 所谓"截断"其实是没传 max_output_tokens，见上面的常量。
 var errTransport = errors.New("llm 传输层失败")
 
 // errNoAnswer 标记"这一问没拿到任何答案"（响应里没有 message 条目）。
@@ -207,8 +205,8 @@ func (c *Client) Complete(ctx context.Context, req Request) (text string, callEr
 			rr.Usage.OutputTokensDetails.ReasoningTokens, errNoAnswer)
 	}
 	if looksLikeToolCallLeak(text) {
-		// 挂 tools 时服务端没执行工具，模型把调用写成了正文里的标签文本（2026-10-09 实测：
-		// 20 只候选挂 web_search，三次问全是 <｜｜DSML｜｜ invoke name="web_search"> …）。
+		// 挂 tools 时服务端没执行工具，模型把调用写成了正文里的标签文本（如 20 只候选挂
+		// web_search，三次问全是 <｜｜DSML｜｜ invoke name="web_search"> …）。
 		// 这与"给了正文但不合契约"不同：正文里根本没有结论，重问一次是唯一有区别的动作，
 		// 所以归到 errNoAnswer（可重问），并点名真因，别让上层把它误诊成模型不听话。
 		return "", fmt.Errorf("LLM 把工具调用写成了正文文本，本响应没有结论（tools 未被服务端执行，%w）", errNoAnswer)

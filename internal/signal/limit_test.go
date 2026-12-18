@@ -144,7 +144,7 @@ func TestJudgeSealStates(t *testing.T) {
 	}
 }
 
-// 阶段1.5（2026-12-02 立项）：一字判据按「O=H=L=涨停」执行，open 列在形态判定里
+// 封板形态：一字判据按「O=H=L=涨停」执行，open 列在形态判定里
 // 只有一个职责——否决「O≠H 而 H==L」的伪一字（开盘竞价曾离开档位，只可能是脏数据）。
 // 同时锁两条兼容/缺失纪律：
 //   - open 缺失（0=未落库）不得把真一字降级：合法 K 线上 open 必在 [low,high] 内，
@@ -164,7 +164,7 @@ func TestSealOneWordJudgedByOpenHighLow(t *testing.T) {
 	if v := JudgeLimitDay(LimitDay{Up: up, Down: down, RawClose: up, Open: fen(10.50), High: up, Low: up}); v.Seal != SealCloseOnly {
 		t.Errorf("O≠H 的 H==L 不得判 one_word（open 未被消费？）: %+v", v)
 	}
-	// 尾盘板（立项口径 L<涨停）：O=H=涨停、盘中最低离开档位。
+	// 尾盘板（即收盘触及、盘中曾离开：L<涨停）：O=H=涨停、盘中最低离开档位。
 	if v := JudgeLimitDay(LimitDay{Up: up, Down: down, RawClose: up, Open: up, High: up, Low: fen(10.40)}); v.Seal != SealCloseOnly {
 		t.Errorf("L<涨停应判 close_only: %+v", v)
 	}
@@ -464,7 +464,7 @@ func TestLimitBriefDistinguishesNoRowFromNoLimit(t *testing.T) {
 	}
 }
 
-// 裁定【5】：最多列前 10 只、总数永远精确、整段 rune 数永远 ≤600。
+// 长度契约：最多列前 10 只、总数永远精确、整段 rune 数永远 ≤600。
 func TestLimitBriefTopTenAndLengthBound(t *testing.T) {
 	up, down := fen(11.00), fen(9.00)
 	var codes []string
@@ -548,8 +548,8 @@ func TestLimitBriefTruncatesEntriesToRuneBudget(t *testing.T) {
 
 // 生产形态实测：ts_code 9 字符 + 最长状态 blocked_limit_down(18) + 最长形态 close_only(10)
 // + 最长价格 1234.56(8) = 单条 48 字符，列满 10 条也不该撞到 600。
-// 这条存在的理由：裁定【5】要「长度实测上界」，而 stress fixture 用的是假长代码，
-// 不能拿它当生产数；真形态下若反而超限，说明预算给小了，必须在接线前报组长。
+// 这条存在的理由：长度契约要「长度实测上界」；真形态下若反而超限，
+// 说明预算给小了，必须在接线前重议预算。
 // 档位刻意取「收盘=跌停价、high>low」这组最长组合：状态串比拦买长 2 字符。
 func TestLimitBriefProductionShapeFitsBudget(t *testing.T) {
 	var codes []string
@@ -575,7 +575,7 @@ func TestLimitBriefProductionShapeFitsBudget(t *testing.T) {
 // 指数行是这条的最要紧的一支：daily_bar 里指数的两档限价永久 NULL（schema.go 口径 3），
 // 它在 map 里以「有 RawClose、两档 nil」出现，适配器只能把它判成 unknown，不得猜档位。
 //
-// 本 fixture 的 LimitRow 不带 OHLC（阶段1 形状）⇒ 形态仍 unresolved，锁的是「缺列
+// 本 fixture 的 LimitRow 不带 OHLC ⇒ 形态仍 unresolved，锁的是「缺列
 // 不得默认成一字」；完整价族的形态判定见 TestLimitDaysAdapterCarriesPriceTriple。
 func TestLimitDaysAdapterPreservesTriState(t *testing.T) {
 	up, down := fen(11.00), fen(9.00)
@@ -591,7 +591,7 @@ func TestLimitDaysAdapterPreservesTriState(t *testing.T) {
 	if v := JudgeLimitDay(days["600001.SH"]); v.State != LimitBlockedUp || v.Anomaly {
 		t.Errorf("有档位的一支结论漂移: %+v", v)
 	}
-	// OHLC 未落库 ⇒ 形态 unresolved：触没触板可分，形态不可判。阶段1.5 不改变缺列语义。
+	// OHLC 未落库 ⇒ 形态 unresolved：触没触板可分，形态不可判。OHLC 接入不改变缺列语义。
 	if v := JudgeLimitDay(days["600001.SH"]); v.Seal != SealUnresolved {
 		t.Errorf("OHLC 缺失时封板形态只能是 unresolved: %+v", v)
 	}
@@ -605,7 +605,7 @@ func TestLimitDaysAdapterPreservesTriState(t *testing.T) {
 	}
 }
 
-// 阶段1.5 适配器面：LimitRow 的 open/high/low 三态必须原样进 LimitDay
+// 适配器面：LimitRow 的 open/high/low 三态必须原样进 LimitDay
 // （nil ⇒ 0=无值；有值 ⇒ 逐字不动），且形态经适配器如实到达判定器：
 // 一字 fixture 判 one_word、尾盘板 fixture 判 close_only。
 func TestLimitDaysAdapterCarriesPriceTriple(t *testing.T) {
@@ -658,7 +658,7 @@ func TestLimitDaysAdapterKeepsMissingKeysAbsent(t *testing.T) {
 	}
 }
 
-// 裁定【1】的价格基准面：适配器只许把 raw_close 交给判定器，不许把档位价当成交价。
+// 价格基准面：适配器只许把 raw_close 交给判定器，不许把档位价当成交价。
 // 未触板的一行（raw_close 落在两档之间）在正确实现下必须判 tradeable、且不进清单；
 // 基准价一旦被写成涨停档，它就变成 blocked_limit_up 拦买 —— 摘要当场谎报，归因全盘作废。
 func TestLimitDaysAdapterKeepsRawCloseAsBasis(t *testing.T) {
@@ -678,7 +678,7 @@ func TestLimitDaysAdapterKeepsRawCloseAsBasis(t *testing.T) {
 	}
 }
 
-// 阶段1.5 端到端：完整价族经 LimitDays → LimitBrief 后，形态字面量必须出现在载荷句里
+// 端到端：完整价族经 LimitDays → LimitBrief 后，形态字面量必须出现在载荷句里
 // （store 读法 → 适配器 → 摘要三环在此一串；接缝任何一环丢列，这里当场变红）。
 func TestLimitBriefCarriesSealFromPriceTriple(t *testing.T) {
 	up, down := fen(11.00), fen(9.00)
@@ -700,7 +700,7 @@ func TestLimitBriefCarriesSealFromPriceTriple(t *testing.T) {
 	}
 }
 
-// 阶段1.5 长度上界复核：形态接入后最长条目组合（9 字符代码 + blocked_limit_down/
+// 长度上界复核：形态接入后最长条目组合（9 字符代码 + blocked_limit_down/
 // close_only 28 字符 + 8 字符价格）列满 10 条仍须 ≤600 字符。与
 // TestLimitBriefProductionShapeFitsBudget 同型：那条锁形态接入前的形状，这条锁接入后；
 // 两条都写死 10/600，预算一旦被抬高一枪即红。

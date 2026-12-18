@@ -9,7 +9,7 @@ import (
 	"jingzhe-trader/internal/store"
 )
 
-// TestLotWindowDropsSumsStages 整手窗口淘汰数按级汇总（B1 + 组长 20261104 批复的判据）。
+// TestLotWindowDropsSumsStages 整手窗口淘汰数按级汇总（设计内筛光的判据）。
 func TestLotWindowDropsSumsStages(t *testing.T) {
 	r := &Report{Stages: []StageStat{
 		{Slug: "sector", Drops: map[string]int{reasonSectorOut: 5126}},
@@ -34,7 +34,7 @@ func TestLotWindowDropsSumsStages(t *testing.T) {
 
 // TestScreenEmptyGradedByReason 0 候选的三级判据：关闸 partial、整手窗口 partial、
 // 其余筛光 fail。这里守的是两件事：
-//  1. 设计内的筛光不许喊"请人工介入"（B1 上线后这是弱势小账户的合法状态）；
+//  1. 设计内的筛光不许喊"请人工介入"（整手窗口淘汰是弱势小账户的合法状态）；
 //  2. 判据必须**按淘汰原因**成立，不许因为"看到 0 候选"就一律降级——
 //     那样数据故障会被新出口吞掉，从"天天误报"翻成"永远不报"。
 func TestScreenEmptyGradedByReason(t *testing.T) {

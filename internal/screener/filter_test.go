@@ -3,9 +3,8 @@ package screener
 import "testing"
 
 // TestListDaysBetween 上市天数必须按真实自然日算：跨月/跨年借位、闰年、
-// 倒序与坏格式都要走对。旧实现按 YYYYMMDD 整数差做 y*365+m*30+d，
-// 借位时月份字段会被吃掉（20260125→20260210 曾算成 85 天），
-// 60 日新股门槛因此可能被绕过。
+// 倒序与坏格式都要走对。整数差按 y*365+m*30+d 换算在借位时会把月份字段吃掉
+// （20260125→20260210 实际 16 天会算成 85 天），60 日新股门槛因此可能被绕过。
 func TestListDaysBetween(t *testing.T) {
 	cases := []struct {
 		name, list, trade string

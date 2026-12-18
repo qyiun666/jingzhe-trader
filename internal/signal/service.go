@@ -183,7 +183,7 @@ func (s *Service) sellDecisions(ctx context.Context, tradeDate string, cands, wa
 	noBand := len(inTopN) == 0
 	if noBand && len(positions) > 0 {
 		rep.RankBandEmpty = true
-		rep.Notes = append(rep.Notes, "RANK_BAND_EMPTY 当日无有效个股排名保留带（候选池为空或仅 ETF），规则4本轮不适用（无榜≠跌出榜）")
+		rep.Notes = append(rep.Notes, "RANK_BAND_EMPTY 当日无有效个股排名保留带（候选池为空），规则4本轮不适用（无榜≠跌出榜）")
 	}
 	if idx.weakExitNote != "" {
 		rep.Notes = append(rep.Notes, idx.weakExitNote)
@@ -204,7 +204,7 @@ func (s *Service) sellDecisions(ctx context.Context, tradeDate string, cands, wa
 	}
 	ro := s.rankOut
 	ro.WatchTopN = len(inTopN)
-	// 弱势试探期停用规则 4（20261103 定参③）：判据与买入闸同源（p.WeakProbe），
+	// 弱势试探期停用规则 4：判据与买入闸同源（p.WeakProbe），
 	// 允许 signal.rank_out_weak_enabled=true 逐项回退。
 	ro.DisabledNow = p.WeakProbe && !s.rankOut.WeakEnabled
 	var out []model.Signal
@@ -251,7 +251,7 @@ func (s *Service) sellDecisions(ctx context.Context, tradeDate string, cands, wa
 			out = append(out, *sig)
 			rep.SellSignals++
 		} else if weakExitTriggered(h) && weakExitQty(h.Pos, h.WeakExit.ReducePct) <= 0 {
-			// 条件已满足但减不出一手：必须留痕，否则"10-22 指数 -3.1% 却没减仓"
+			// 条件已满足但减不出一手：必须留痕，否则"指数跌够却没减仓"
 			// 会被误读成规则没跑。
 			rep.Notes = append(rep.Notes, fmt.Sprintf(
 				"WEAK_EXIT_SKIP %s 可减数量不足 100 股（持仓 %d、可卖 %d），弱势减仓跳过（仍由止损/移动止盈/止盈管理）",
@@ -516,9 +516,9 @@ func (s *Service) activeKeys(ctx context.Context, tradeDate string) (map[ticketK
 
 // barSeries 因子窗口内只读候选与保留带标的的收盘、成交量与未复权收盘序列。
 //
-// 这里曾经用 BarCloseSeries 按日期读全市场（约 5500 只 × 20 天），但买入决策只消费
-// cands、卖出规则只用 LatestBarAt 读单只持仓——全市场序列读完即丢。改成按代码集
-// 读取后，SQL 走 (ts_code, trade_date) 主键，行数从十万级降到最多 (TopN+BufferN)×20。
+// 这里按代码集读，而不是 BarCloseSeries 全市场按日期读（约 5500 只 × 20 天）：
+// 买入决策只消费 cands、卖出规则只用 LatestBarAt 读单只持仓，全市场序列读完即丢。
+// 按代码集读取后 SQL 走 (ts_code, trade_date) 主键，行数从十万级降到最多 (TopN+BufferN)×20。
 func (s *Service) barSeries(ctx context.Context, tradeDate string, codes []string) (map[string]BarSeries, error) {
 	if len(codes) == 0 {
 		return nil, nil

@@ -10,9 +10,8 @@ import (
 	"jingzhe-trader/internal/store"
 )
 
-// 关闸影子漏斗的回归。这些用例覆盖的是 Screener.Run 这条此前没有任何测试的链路
-// （原先只有 itest 用真库真数据跑它），而关闸分支刚从上次的"整级清零后立即 return"
-// 改成了"跑完漏斗、结果落影子、候选保持为空"。
+// 关闸影子漏斗的回归。这些用例覆盖 Screener.Run 的关闸分支：
+// 不中途 return，而是跑完漏斗、结果落影子、候选保持为空。
 
 const (
 	shadowCodes = 12 // 板块排名要求可算动量的成员数下限（minSectorDataMembers=10），少于此数进不了 hot 集合
@@ -169,7 +168,7 @@ func TestClosedGateAlertIsNotAFault(t *testing.T) {
 	}
 }
 
-// TestRunWatchBufferN 排名保留带（卖出规则 4 滞回口径，2026-10-14 组长批准）：
+// TestRunWatchBufferN 排名保留带（卖出规则 4 滞回口径）：
 // Watch = 因子排序前 TopN+BufferN 且以 Candidates 打头同序；BufferN=0 时与候选等深
 // （旧口径）；池子不足 TopN+BufferN 时钳到池深；候选本身仍只取 TopN，
 // 且向 Candidates append 不得改写 Watch（三下标切片切断后备数组的回归点）。

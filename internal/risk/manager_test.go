@@ -35,7 +35,7 @@ func addOnState(totalAssetYuan, cashYuan, positionsMVYuan float64, code string, 
 // g1Params 按总资产解析出的生效参数。10 万元：单票 4 万 / 总仓 9 万 / 最大持仓 6 / 置信度 0.55。
 //
 // 这里刻意把摩擦闸关掉（ExpectedExcessPct=1，即"预期超额 100%"，任何摩擦都盖得过）：
-// DefaultParams 的生效默认值是 0 = 无显著归因证据即全拦（20261103 定参①），
+// DefaultParams 的生效默认值是 0 = 无显著归因证据即全拦，
 // 那是**另一条独立规则**，由 TestFrictionGate* 专门覆盖。本文件的用例测的是
 // 批次累计总仓、行业上限、持仓数、金额上下限、加仓额度——让它们各自先撞上
 // 摩擦闸就等于什么都没测到。闸的开与关在下面的专项用例里断言，不在这里顺带。
@@ -53,7 +53,7 @@ func intent(code string, priceYuan, wantYuan, conf float64) BuyIntent {
 	}
 }
 
-// TestNoBatchOverTotalPositionLimit 对应验收 #7（历史 P0 bug 回归）：
+// TestNoBatchOverTotalPositionLimit 批次累计总仓位上限回归：
 // 同一批 3 笔买入，单笔均不超单票上限（4 万），但合计 12 万超总仓位上限（9 万）
 // → 第 3 笔必须被拒，且 reject_rule == max_total_position。
 func TestNoBatchOverTotalPositionLimit(t *testing.T) {
@@ -141,7 +141,7 @@ func TestIndustryCapDefaultAllowsTwo(t *testing.T) {
 // TestIndustryCapWeakAndUnknown 弱势档同行业最多 1 只；行业未知降级放行并留 Note。
 func TestIndustryCapWeakAndUnknown(t *testing.T) {
 	weak := WeakParams(g1Params(100000), 0.20, 0.10)
-	// 本用例测的是行业上限，不是买入闸：WeakParams 按定参默认会把 BuysBlocked 置起来
+	// 本用例测的是行业上限，不是买入闸：WeakParams 默认会把 BuysBlocked 置起来
 	// （弱势期不下买单），这里显式放开才能走到行业上限那条判定。
 	// 闸本身由 TestWeakParamsBlocksBuysByDefault 与 TestBuysBlockedRejectsEveryIntent 覆盖。
 	weak.BuysBlocked = false
@@ -389,9 +389,9 @@ func TestAddOnAllowsHeldCode(t *testing.T) {
 	}
 }
 
-// TestBuysBlockedRejectsEveryIntent 弱势试探期买入闸（20261103 定参①）：
+// TestBuysBlockedRejectsEveryIntent 弱势试探期买入闸：
 // BuysBlocked 优先于一切买入判定，新仓与加仓一律拦，且 reject_rule 必须是
-// weak_buy_disabled —— 组长要求轨迹里能分清"弱势不许买"与"名额/行业上限"，
+// weak_buy_disabled —— 轨迹里要能分清"弱势不许买"与"名额/行业上限"，
 // 事后归因才能区分"拦对了"和"拦错了"。
 func TestBuysBlockedRejectsEveryIntent(t *testing.T) {
 	p := WeakParams(g1Params(12000), 0.20, 0.10)
@@ -413,7 +413,7 @@ func TestBuysBlockedRejectsEveryIntent(t *testing.T) {
 }
 
 // TestFrictionGateBlocksDefaultParams 摩擦闸在"无显著归因证据"（expected_excess_pct=0）
-// 时必须拦掉本轮实盘那种小额单：这是组长确认的设计意图（宁可长期空仓等样本变强），
+// 时必须拦掉小额单：这是刻意的设计意图（宁可长期空仓等样本变强），
 // 不是缺陷。拒绝理由必须带上摩擦率与阈值两个数，否则事后无法复核拦得对不对。
 //
 // 这里刻意把单笔下限放开（MinAmountRatio 调小）来隔离被测规则：实盘上 821 元这一档
