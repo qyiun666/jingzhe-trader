@@ -167,3 +167,22 @@ func TestSyncOneDayLargeMissingAdjStillFails(t *testing.T) {
 		t.Error("adj_factor 全空应返回错误")
 	}
 }
+
+// TestSyncOneDayMissingAdjAtThresholdBoundary 缺失比例恰好 5%（20 只缺 1 只）视为可降级：
+// 判据是严格大于阈值（>5%）才失败，边界点必须放行。
+func TestSyncOneDayMissingAdjAtThresholdBoundary(t *testing.T) {
+	ctx := context.Background()
+	_, stub := adjStubMissing(20, 1)
+	d, st := newQuoteDataloader(t, stub)
+	if err := d.syncOneDay(ctx, st.MarketRepo(), missingAdjDate); err != nil {
+		t.Fatalf("20 只缺 1 只（恰好 5%%）应降级放行，实际失败: %v", err)
+	}
+	var n int
+	if err := st.ReadDB().QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM daily_bar WHERE trade_date=?`, missingAdjDate).Scan(&n); err != nil {
+		t.Fatalf("数行失败: %v", err)
+	}
+	if n != 19 {
+		t.Errorf("daily_bar %d 行，期望 19（缺因子票跳过）", n)
+	}
+}

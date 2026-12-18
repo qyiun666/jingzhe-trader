@@ -13,7 +13,7 @@ const (
 	TicketExpired TicketStatus = "expired"
 )
 
-// ticketTransitions 合法状态转移表（PRD P0-8）。
+// ticketTransitions 合法状态转移表。
 var ticketTransitions = map[TicketStatus][]TicketStatus{
 	TicketDrafted: {TicketIssued, TicketSkipped, TicketExpired},
 	TicketIssued:  {TicketFilled, TicketSkipped, TicketExpired},
@@ -72,7 +72,7 @@ func (d Direction) Label() string {
 
 // ===================== 告警级别 AlertLevel =====================
 
-// AlertLevel 告警四级：info / warning / urgent / success（PRD P0-16）。
+// AlertLevel 告警四级：info / warning / urgent / success。
 type AlertLevel string
 
 const (
@@ -96,9 +96,9 @@ func (a AlertLevel) Valid() bool {
 
 // MailType 四类邮件：M2 盘前提醒 / M3 盘中紧急 / M5 日报 / M6 异常告警。
 //
-// 原 M1「次日指令」已删（2026-10-23，组长定）：内容与 M5 的【次日计划】重复；
+// 原 M1「次日指令」已删：内容与 M5 的【次日计划】重复；
 // 17:00 的 IssueAll 下发动作保留，只取消单独发信。
-// 原 M4「档位变更立即发」已删（2026-09-04，随目标档位状态机一并下线）。
+// 原 M4「档位变更立即发」已删（随目标档位状态机一并下线）。
 type MailType string
 
 const (
