@@ -1,6 +1,6 @@
 // Package tushare Tushare HTTP 适配层（L2）。
 //
-// 职责边界（ARCHITECTURE §1.2/§11.1）：仅此层触达外部网络；
+// 职责边界：仅此层触达外部网络；
 // 所有调用统一经过令牌桶限流 + 错误分类 + 指数退避重试。
 package tushare
 

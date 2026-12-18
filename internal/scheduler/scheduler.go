@@ -1,20 +1,19 @@
-// Package scheduler tick 循环 · 任务编排 · 补跑 · 冷却 · 优雅关机（§5.2 时间线）。
+// Package scheduler tick 循环 · 任务编排 · 补跑 · 冷却 · 优雅关机。
 //
-// 自研 tick 不引 cron（§9.3）：到点触发 + 当日未成功补跑 + 失败冷却 30 分钟
+// 自研 tick 不引 cron：到点触发 + 当日未成功补跑 + 失败冷却 30 分钟
 // 只需 parseClock + TraceRepo().HasSucceeded + TraceRepo().LastAt 三个判断。
 //
 // 「补跑」有两个完全不同的落地面，别混成一个（判定顺序见 dueTriggers）：
 //   - 跨进程补跑：fired 是内存态，重启即清空，启动后那一轮按 run_trace 轨迹把当日
-//     未做成（既非 ok 也非 partial）的任务追回来 —— 验收 §10.5-9 指的是这一面；
+//     未做成（既非 ok 也非 partial）的任务追回来；
 //   - 当日补跑：只有同一任务配了多个时刻才存在。dueTriggers 在执行前预标记 fired，
 //     失败不回滚、当天不清 ⇒ 单时刻任务当日失败后不再重跑，连 shouldSkip 都到不了。
 //
 // 原则：
-//   - panic 只允许在 Scheduler.runJob 中 recover（§11.1）；
-//   - 补跑按 run_trace 轨迹判定（重启后自动补跑当日未做成任务，验收 §10.5-9）；
-//   - 失败冷却 30 分钟内不重复触发**已配置的**后续时刻（验收 §10.5-10）；冷却只管放行，
-//     不制造时刻 —— 没有下一个时刻就没有下一次尝试；
-//   - 时间注入（fake clock）可加速跑完整交易日（验收 §10.5-8）。
+//   - panic 只允许在 Scheduler.runJob 中 recover；
+//   - 补跑按 run_trace 轨迹判定（重启后自动补跑当日未做成任务）；
+//   - 失败冷却 30 分钟内不重复触发**已配置的**后续时刻；冷却只管放行，不制造时刻；
+//   - 时间注入（fake clock）可加速跑完整交易日。
 package scheduler
 
 import (
@@ -38,7 +37,7 @@ const JobStatusCoolDown = 30 * time.Minute
 // DefaultTick 默认调度 tick（附录 A）。
 const DefaultTick = 30 * time.Second
 
-// Window 间隔触发窗口（含头不含尾，§5.3 盘中监控）。
+// Window 间隔触发窗口（含头不含尾）。
 type Window struct {
 	Start string // HH:MM
 	End   string // HH:MM
@@ -134,7 +133,7 @@ func New(st *store.Store, isTradeDay func(date string) bool, specs []JobSpec) *S
 	}
 }
 
-// WithClock 注入时钟（fake clock，验收 §10.5-8）。
+// WithClock 注入时钟（fake clock，便于测试加速整日流程）。
 func (s *Scheduler) WithClock(f func() time.Time) *Scheduler {
 	if f != nil {
 		s.clock = f
@@ -300,7 +299,7 @@ func (s *Scheduler) dueTriggers(spec JobSpec, date string, now time.Time) []stri
 // 刻意不走 shouldSkip：那套判定是为到点任务的「当日补跑」设计的 —— 一天做成一次就够。
 // 间隔任务每一轮都是独立工作（重新取价、重新判止损），做成一轮不等于当日做完。
 // 历史上这里也走 shouldSkip，于是任一轮留下 ok/partial 行就整天不再触发
-// （盘中重启后风控失效的根因，2026-10-09 复盘）：09:30 空仓扫描写成 partial，
+// （盘中重启后风控失效的根因）：09:30 空仓扫描写成 partial，
 // 当天晚些时候买入的持仓就再也没被扫过。
 //
 // 节流由 lastInterval + EveryMinutes 自己承担；上一轮失败额外按 cooldown 退避
@@ -383,7 +382,7 @@ func (s *Scheduler) shouldSkip(jobName, date string) bool {
 }
 
 // runJob 执行单个任务：跑完写一行轨迹（ok / partial / fail），panic 在此 recover
-// （全项目唯一允许 recover 的位置之一，§11.1）。
+// （全项目唯一允许 recover 的位置之一）。
 //
 // 不写"开始"行：进程中途死掉就是没有行，而缺行正是自检 [D1] 要抓的信号。
 // 不记尝试次数：重试策略只有 cooldown 一个配置项，从来没有次数上限判定。
@@ -507,7 +506,7 @@ func stripTriggerNote(detail string) string {
 }
 
 // SimulateDay 用注入时钟顺序推演一个完整交易日（06:50→21:00，步长 1 分钟），
-// 返回按触发顺序的 "HH:MM job" 列表（验收 §10.5-8；须配合 WithDryRun 使用）。
+// 返回按触发顺序的 "HH:MM job" 列表（须配合 WithDryRun 使用）。
 func (s *Scheduler) SimulateDay(date string) []string {
 	t0, err := time.ParseInLocation("20060102", date, market.Loc)
 	if err != nil {

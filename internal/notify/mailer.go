@@ -50,10 +50,10 @@ func (m *Mailer) Configured() bool {
 
 // Send 同步发送一封邮件，成败都落一行轨迹（subject = mail:<类型>）并显式返回错误。
 //
-// 未配置【不是 no-op】：照样写一行 fail 轨迹并返回 ErrNotConfigured 包装错误（验收 §10.5-5），
-// 否则"任务全绿但零邮件"那个历史缺陷（D1）会重新变成不可见。
+// 未配置【不是 no-op】：照样写一行 fail 轨迹并返回 ErrNotConfigured 包装错误，
+// 否则"任务全绿但零邮件"会重新变成不可见。
 //
-// OnceDaily 类型（M1/M2/M5）当日已投递成功过就跳过：`trigger_task` 手工补跑同一个任务
+// OnceDaily 类型（M1/M2/M5）当日已投递成功过就跳过：手工补跑同一个任务
 // 不该往收件箱再塞一封，而 run_trace 按 (trade_date, subject) 覆盖成一行，重复发放在轨迹里看不出来。
 func (m *Mailer) Send(ctx context.Context, tradeDate string, typ model.MailType, subject, body string) error {
 	if typ.OnceDaily() {

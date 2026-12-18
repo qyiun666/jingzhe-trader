@@ -17,7 +17,7 @@ func openStoreForTest(t *testing.T) *Store {
 	return s
 }
 
-// TestDeleteBatched100k 对应验收 #11：10 万行、批上限 5000，应恰好 20 批删完。
+// TestDeleteBatched100k 10 万行、批上限 5000，应恰好 20 批删完。
 func TestDeleteBatched100k(t *testing.T) {
 	s := openStoreForTest(t)
 	defer s.Close()
@@ -63,7 +63,7 @@ func TestDeleteBatched100k(t *testing.T) {
 	}
 }
 
-// TestDeleteBatchedTimeout 对应验收 #11：context 已过期时 DeleteBatched 应立即以
+// TestDeleteBatchedTimeout context 已过期时 DeleteBatched 应立即以
 // DeadlineExceeded 提前退出（保留剩余，不阻塞）。
 func TestDeleteBatchedTimeout(t *testing.T) {
 	s := openStoreForTest(t)
@@ -152,7 +152,7 @@ func TestApplyRetentionHonorsOverrides(t *testing.T) {
 
 // TestRetentionExemptsMarketIndex 大盘门槛的均线要回溯 60 个交易日，而 daily_bar 的窗口
 // 按个股口径（45 自然日）裁。指数行必须豁免：跟着一起裁就把均线窗口清零了
-// （2026-09-08 线上实测：窗口 45 天 ⇒ 指数只剩 32 根 ⇒ MA60 不可算 ⇒ 选股整链失败）。
+// （实测：窗口 45 天 ⇒ 指数只剩 32 根 ⇒ MA60 不可算 ⇒ 选股整链失败）。
 func TestRetentionExemptsMarketIndex(t *testing.T) {
 	s := openStoreForTest(t)
 	defer s.Close()

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// RetentionRule 单表保留策略（ARCHITECTURE §3.9）。
+// RetentionRule 单表保留策略。
 type RetentionRule struct {
 	Table     string // 表名（白名单常量）
 	ConfigKey string // 对应 retention.* 配置键
@@ -25,7 +25,7 @@ type RetentionRule struct {
 	PKCols []string
 }
 
-// RetentionRules 全部保留策略（与 §3.9 一一对应）。
+// RetentionRules 全部保留策略。
 var RetentionRules = []RetentionRule{
 	// 窗口按各表**自己的**最深消费者定，不按全项目最深消费者一刀切：
 	//   daily_bar —— 个股侧最深是选股因子窗口 20 个交易日（同步侧保证 25 天），
@@ -33,7 +33,7 @@ var RetentionRules = []RetentionRule{
 	//               但它每天只新增一根（同步侧按均线窗口单码一次区间调用补齐），
 	//               十年也就 2500 行量级，故豁免出本规则：跟着个股窗口被裁会把
 	//               大盘门槛的均线清零
-	//               （2026-09-08 实测：45 天窗口 ⇒ 32 根 ⇒ MA60 不可算）。
+	//               （实测 45 天窗口 ⇒ 32 根 ⇒ MA60 不可算）。
 	//   估值截面（stock_basic 的 val_date 列）与持仓同键，随 stock_basic 永久保留、
 	//               每日整批覆盖，不设窗口 —— 原 daily_basic 表 16.6K 行/天的堆积没有了。
 	//   run_trace —— 取代 job_run/agent_alert/action_log/mail_outbox/llm_call，按最深的
@@ -49,7 +49,7 @@ var RetentionRules = []RetentionRule{
 	// config_kv 整体永久，只有机器写入的 suspend:<日期> 集合按日清理（见 KeyPrefix 规则）
 }
 
-// ApplyRetention 按策略分批清理各表（§3.9 三条硬约束：分批 + 让锁 + 总耗时上限）。
+// ApplyRetention 按策略分批清理各表（三条硬约束：分批 + 让锁 + 总耗时上限）。
 // overrides 为 retention.* 配置覆盖（键→天数/年数）。返回各表删除行数。
 // 若任一表因超时（context.DeadlineExceeded）未完成，返回剩余结果并附超时错误（调用方应记 degraded）。
 func ApplyRetention(ctx context.Context, s *Store, now time.Time, overrides map[string]int) (map[string]int, error) {
@@ -100,7 +100,7 @@ func ApplyRetention(ctx context.Context, s *Store, now time.Time, overrides map[
 	return results, firstErr
 }
 
-// WALCheckpoint 每日 WAL checkpoint(TRUNCATE)，归还空间（§3.9）。
+// WALCheckpoint 每日 WAL checkpoint(TRUNCATE)，归还空间。
 func WALCheckpoint(ctx context.Context, s *Store) error {
 	if _, err := s.writeDB.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		return fmt.Errorf("WAL checkpoint 失败: %w", err)
@@ -108,7 +108,7 @@ func WALCheckpoint(ctx context.Context, s *Store) error {
 	return nil
 }
 
-// IncrementalVacuum 每周日增量回收空间（分次，避免一次性长事务，§3.9）。
+// IncrementalVacuum 每周日增量回收空间（分次，避免一次性长事务）。
 func IncrementalVacuum(ctx context.Context, s *Store, pages int) error {
 	stmt := "PRAGMA incremental_vacuum" // 不带数字 = 回收全部空闲页
 	if pages > 0 {

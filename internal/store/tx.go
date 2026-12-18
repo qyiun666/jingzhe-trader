@@ -10,7 +10,7 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-// 批量默认上限（ARCHITECTURE §11.5 / §3.9）。
+// 批量默认上限。
 const (
 	DefaultBatchInsertLimit = 2000 // 每批写入行数上限
 	DefaultBatchDeleteLimit = 5000 // 每批删除行数上限
@@ -43,7 +43,7 @@ func WithTx(ctx context.Context, db *sqlx.DB, fn func(*sqlx.Tx) error) error {
 }
 
 // BatchInsert 分批插入。每批 ≤ batchSize 行（默认 2000），并受 SQLite 变量数上限约束。
-// 表名必须来自白名单常量；列名与占位符均参数化（§11.5 禁止字符串拼接 SQL）。
+// 表名必须来自白名单常量；列名与占位符均参数化（禁止字符串拼接 SQL）。
 func BatchInsert(ctx context.Context, db *sqlx.DB, table string, columns []string, rows [][]interface{}, batchSize int) (int, error) {
 	if batchSize <= 0 {
 		batchSize = DefaultBatchInsertLimit
@@ -157,12 +157,12 @@ func deleteBatchedBy(ctx context.Context, db *sqlx.DB, table string, pkCols []st
 		if n < int64(batchLimit) {
 			break // 不足一批即删除完毕（行数恰为整数倍时多跑一轮空 DELETE，无正确性影响）
 		}
-		runtime.Gosched() // 批间让出写锁（§3.9）
+		runtime.Gosched() // 批间让出写锁
 	}
 	return deleted, batches, nil
 }
 
-// deletePrefix 拼装一批删除语句。表名与列名只来自代码内常量（§11.5 禁止拼接外部输入）。
+// deletePrefix 拼装一批删除语句。表名与列名只来自代码内常量（禁止拼接外部输入）。
 func deletePrefix(table string, pkCols []string, where string, batchLimit int) string {
 	if len(pkCols) == 0 {
 		// 注意：modernc.org/sqlite 未开启 SQLITE_ENABLE_UPDATE_DELETE_LIMIT，

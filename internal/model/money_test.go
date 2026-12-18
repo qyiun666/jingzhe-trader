@@ -100,7 +100,7 @@ func TestFenLargeNoOverflow(t *testing.T) {
 }
 
 // TestCheckTradePriceRange 绝对区间：0 表示"未给出"必须放过（同步常常只给成本不给高点），
-// 区间外一律拒绝。用例里的 507 元是 20261015 事故的真实错值（5.07 元被当成分传成 507）。
+// 区间外一律拒绝。用例里的 507 元是典型错值（5.07 元被当成分传成 507）。
 func TestCheckTradePriceRange(t *testing.T) {
 	// 0（含被四舍五入成 0 的极小值）＝"这一项没给"，必须放过：sync_portfolio 的
 	// high_price 平时就是省略的，把它当错值拒会让整次同步失败。
@@ -119,7 +119,7 @@ func TestCheckTradePriceRange(t *testing.T) {
 }
 
 // TestCheckPriceAgainstRef 相对参照：这道闸专门负责绝对区间放过去的那种错值——
-// 507 元是合法价格，但与 4.85 元的收盘差 100 倍，一比就露馅（agent_issues #12-A）。
+// 507 元是合法价格，但与 4.85 元的收盘差 100 倍，一比就露馅。
 func TestCheckPriceAgainstRef(t *testing.T) {
 	ref := FromFloat(4.85)
 	// 真实行情允许的距离：成本远高于现价（高位接盘）、远低于现价（低位起家）都在 8 倍内

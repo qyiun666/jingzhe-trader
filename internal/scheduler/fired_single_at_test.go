@@ -12,30 +12,19 @@ import (
 	"jingzhe-trader/internal/store"
 )
 
-// 这组测试回答组长 20261118 的更正问题：
-// 「调度器本应自动补跑，今天 16:31 fail 后 2h41m 为什么没有任何第二次执行？」
-//
-// 答案不在 shouldSkip，而在 dueTriggers 尾部的 fired 预标记（scheduler.go 的
-// `s.fired[key] = true` 及其前面三个 continue）：
+// 这组测试钉住调度器的 fired 预标记语义（dueTriggers 尾部的 `s.fired[key] = true`
+// 及其前面三个 continue）：
 //
 //	key = name@date@hm ; s.fired[key] = true 在**执行之前**就打，且失败不回滚、
-//	内存 map 当天不清。所以一个 At 只有一个时刻的任务（evening_pipeline 正是），
-//	只要真跑过一次（无论成败）当天就不会再有第二次 —— 下面 shouldSkip 那条
-//	「冷却到期自动重试」分支只在 fired[key]==false 时可达，而执行必然已把它置真。
-//	唯一的例外是首触那一刻正被冷却/在跑挡住：那两个 continue 不标记 fired，
-//	于是同一时刻当天可以延后放行（典型：手工 run task 先写了一行 fail，紧跟着到点）。
-//	注释里的"下一窗口重试"只有两种落地形态：① 同一 spec 配多个 At 时刻；② 进程重启
-//	（fired 是内存态，重启即清空，启动那一轮立刻按轨迹做补跑判定）。
+//	内存 map 当天不清。所以单 At 任务只要真跑过一次（无论成败）当天就不会再有第二次；
+//	shouldSkip 的「冷却到期自动重试」分支只在 fired[key]==false 时可到达。
+//	例外：首触那一刻正被冷却/在跑挡住时两个 continue 不标记 fired，同一时刻当天可延后放行。
+//	「下一窗口重试」的落地形态只有两种：① 同一 spec 配多个 At 时刻；② 进程重启
+//	（fired 清空后启动那一轮立刻按轨迹做补跑判定）。
 //
-// 这四条测试把这几种形态分别钉死，避免下一个人再按注释推断行为。
-//
-// 结论（组长 20261118 架构红线后的口径，11-19 定档）：形态① 就是本问题的全部答案 ——
-// scheduler.pipeline 配成 "16:30,17:10,18:10,19:10"（2h40m 档，按 20261118 实测故障时长
-// 2h05m 反推）即得「当日多次延迟重跑」，jobs.go 的 d.at 天然按逗号切多个时刻，
-// **不需要新任务、不需要新配置键**。
-// 后几枪的准入判定已在 shouldSkip（HasSucceeded + LastAt 冷却）写死：当日已成 → 跳过，
-// 所以首跑成功时绝不会天天重跑整链（不重复烧 LLM 评审、不重复写指令单）；
-// 首跑失败时距冷却（30 分钟）已过，直接补跑一次。两个方向各由一条测试钉住。
+// 下面四条测试分别钉死这几种形态，避免按注释字面推断行为。
+// 多时刻形态下后续时刻的准入判定由 shouldSkip（HasSucceeded + LastAt 冷却）决定：
+// 当日已成 → 跳过（首跑成功时不重复烧 LLM/不重复写单）；首跑失败且冷却已过 → 补跑一次。
 
 func atJob(name string, ats []string, runs *int, spec func() error) JobSpec {
 	return JobSpec{
@@ -65,10 +54,10 @@ func traceRowsFor(t *testing.T, st *store.Store, name string) []model.RunTrace {
 	return out
 }
 
-// TestSingleAtJobDoesNotRetrySameDay 复刻 20261118 现场：单 At 时刻、失败、进程不重启。
+// TestSingleAtJobDoesNotRetrySameDay 验证单 At 时刻失败后当天不再重跑（进程不重启）。
 //
-// 这是"为什么今天没有自动补跑"的直接答案 —— 跑一次之后，16:40 到 19:10 的每一个 tick
-// 都在 dueTriggers 的 fired 判定处被挡掉，连 shouldSkip 都不会被调用。
+// 跑一次之后，之后的每个 tick 都在 dueTriggers 的 fired 判定处被挡掉，
+// 连 shouldSkip 都不会被调用。
 func TestSingleAtJobDoesNotRetrySameDay(t *testing.T) {
 	var runs int
 	s, st := newProbe(t, atJob(JobEveningPipeline, []string{"16:30"}, &runs, nil))
@@ -121,22 +110,15 @@ func TestRestartClearsFiredAndReruns(t *testing.T) {
 	}
 }
 
-// TestMultiAtRerunOverwritesOneTraceRow 形态① 确实会自动重跑（把 scheduler.pipeline
-// 配成多个逗号分隔的时刻，零新增机制），但代价在这里钉成事实且已被组长接受：
-// 两次执行**共用同一行**
+// TestMultiAtRerunOverwritesOneTraceRow 多时刻确实会自动重跑（把 scheduler.*
+// 配成多个逗号分隔的时刻，零新增机制），但两次执行**共用同一行**
 // job:evening_pipeline，第二次把首跑的 fail 整行盖掉
 // （repo_trace.go 的 ON CONFLICT DO UPDATE 覆盖 outcome/detail/at 三列）。
 //
-// 这条代价可以接受，是因为首跑失败并非在库里整条消失 —— 同一根因还有一行
-// alert:JOB_FAILED:evening_pipeline，由 cmd/jingzhe/main.go 装配的 OnJobDone 在失败当时落，
-// 成功那一轮既不报警也不写这个 subject，所以不会覆盖首跑的原文与时刻。
-// 20261118 实测：job 行（id 3833）
-// 的 at=10:47:31Z 已被当日后续执行覆盖，alert 行（id 3834）的 at=08:31:01Z 仍带
-// 首跑 16:31 那句原文（dial tcp 10.255.255.2:8806: connection refused）。
-// 这个"后续成功不改写告警行"正是四时刻方案的承重假设，由
-// job_failed_alert_test.go 单独钉死（组长 20261119 验收硬项①）。
-// 本测试的探针没接 OnJobDone（newProbe 只装 New 的三参），所以库内只剩 job 行 ——
-// 断言描述的是 job 行的覆盖语义，不代表生产无任何痕迹。
+// 首跑失败并非整条消失：同一根因还有一行 alert:JOB_FAILED:evening_pipeline，
+// 由 OnJobDone 在失败当时落，成功那一轮既不报警也不写这个 subject，所以首跑原文
+// 与时刻保留；由 job_failed_alert_test.go 单独钉死。
+// 本测试的探针没接 OnJobDone（newProbe 只装 New 的三参），断言只描述 job 行的覆盖语义。
 func TestMultiAtRerunOverwritesOneTraceRow(t *testing.T) {
 	var runs int
 	var failFirst = func() error {
@@ -193,7 +175,7 @@ func TestMultiAtRerunOverwritesOneTraceRow(t *testing.T) {
 // 否则"多配几个时刻"就变成了每天把整条收盘流水线跑四遍，
 // 重复烧 LLM 评审额度、重复改指令单，红线让新增的机制会引入这个风险，而既有语义不会。
 //
-// 时刻取生产 20261119 定档的那一组（16:30,17:10,18:10,19:10），四枪逐枪验。
+// 时刻取生产在用的四个时刻（16:30,17:10,18:10,19:10），四枪逐枪验。
 // 冷却时长在这里不影响结论（HasSucceeded 在时间判定之前就短路），故不人为归零。
 func TestMultiAtSecondSlotSkippedWhenAlreadySucceeded(t *testing.T) {
 	var runs int

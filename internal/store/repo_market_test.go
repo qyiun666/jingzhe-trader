@@ -9,7 +9,7 @@ import (
 	"jingzhe-trader/internal/model"
 )
 
-// TestCheckValuationCoverage 空/半空/部分有效截面的判定（agent_issues #13 防御）。
+// TestCheckValuationCoverage 空/半空/部分有效截面的判定。
 func TestCheckValuationCoverage(t *testing.T) {
 	rows := func(n int) []model.Valuation {
 		out := make([]model.Valuation, n)

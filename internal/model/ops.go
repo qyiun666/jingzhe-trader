@@ -111,7 +111,7 @@ type CandidateSnapshot struct {
 
 // FinaRecord 一只票在某个时点（asOf）可见的最新一期财务指标（point-in-time 口径）。
 //
-// 取数硬约束（组长 2026-11-18 阶段2 派工）：以公告日 ann_date 判定"当时可得"，
+// 取数硬约束：以公告日 ann_date 判定"当时可得"，
 // 禁止拿报告期 end_date 冒充；缺失一律保持 nil（unknown），不得记 0——Tushare 对
 // 不适用的指标（如银行无毛利率）返回 null，而 0 是一个真实的数值，两者必须可分。
 // 三个指标沿用 fina_indicator 的原始百分数口径：ROE=净资产收益率%、GPM=毛利率%、

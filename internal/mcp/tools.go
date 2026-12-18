@@ -54,8 +54,8 @@ func checkRequiredArgs(t *Tool, args map[string]interface{}) error {
 		}
 		// 数组类必填只判"键在不在"，空数组是**一个合法状态**而不是漏传。
 		// sync_portfolio 的 positions:[] 意思是"券商那边整本清仓了"；把它跟"没传 positions"
-		// 同等对待，等于清仓后的组合校准没有正门可走——11-03 两次被拒后只能手改
-		// account.cash_anchor，绕过了 #12 那两道价格量纲闸（agent_issues #16）。
+		// 同等对待，等于清仓后的组合校准没有正门可走，只能手改 account.cash_anchor，
+		// 绕过价格量纲闸。
 		// 这与下面 checkArrayItems 已有的口径一致：项内 total_qty:0 也算合法校准。
 		if spec, ok := props[name].(map[string]interface{}); ok && spec["type"] == "array" {
 			continue

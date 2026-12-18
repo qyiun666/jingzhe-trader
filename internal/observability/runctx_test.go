@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestRunCtxArtifactContract 对应验收 #10：
+// TestRunCtxArtifactContract：
 // 声明 5 个产出物、实际登记 3 个（其中 1 个必产出未登记），
 // Assert 应得到恰好 1 条 ARTIFACT_MISSING（code=ARTIFACT_MISSING），且 Degraded() 为 true。
 func TestRunCtxArtifactContract(t *testing.T) {
@@ -41,7 +41,7 @@ func TestRunCtxArtifactContract(t *testing.T) {
 	}
 }
 
-// TestRunCtxDegrade 对应验收 #10：Degrade 是唯一跳过出口，调用后 Degraded()=true 并记录原因。
+// TestRunCtxDegrade：Degrade 是唯一跳过出口，调用后 Degraded()=true 并记录原因。
 func TestRunCtxDegrade(t *testing.T) {
 	rc := NewRunCtx(context.Background(), "sync", "20260331")
 	rc.Declare("data", "cal", 1)

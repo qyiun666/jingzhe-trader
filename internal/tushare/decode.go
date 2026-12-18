@@ -16,7 +16,7 @@ var fenType = reflect.TypeOf(model.Fen(0))
 //
 // 字段匹配：按结构体 db tag（与 Tushare 返回字段名一致）映射；
 // 金额类 model.Fen 由 float64 经 model.FromFloat 转为分（四舍五入）；
-// 其余按 Go 类型转换。这是系统仅有的两处 float→Fen 边界之一（ARCHITECTURE §11.4）。
+// 其余按 Go 类型转换。这是系统仅有的两处 float→Fen 边界之一。
 func DecodeItems(fields []string, items [][]interface{}, dst interface{}) error {
 	dv := reflect.ValueOf(dst)
 	if dv.Kind() != reflect.Ptr || dv.IsNil() {
@@ -107,7 +107,7 @@ func setField(fv reflect.Value, val interface{}) error {
 		switch v := val.(type) {
 		case float64:
 			if fv.Type() == fenType {
-				// 金额：float → Fen（四舍五入），禁止截断（§11.4）
+				// 金额：float → Fen（四舍五入），禁止截断
 				fv.SetInt(int64(model.FromFloat(v)))
 			} else {
 				fv.SetInt(int64(v))
@@ -149,7 +149,7 @@ func setField(fv reflect.Value, val interface{}) error {
 // ===================== 原始 DTO 与 float→Fen 边界 =====================
 // Tushare 返回字段名（vol/amount/total_mv/circ_mv）与 model 列名（vol_lot/amount_k/
 // total_mv_w/circ_mv_w）不一致，故先解码到原始 DTO（float64 元/手/千元），再经下方
-// 转换函数归一为 model（分/万元）。转换函数位于适配层，是本包两处 float→Fen 边界之一（§11.4）。
+// 转换函数归一为 model（分/万元）。转换函数位于适配层，是本包两处 float→Fen 边界之一。
 
 // RawBar 日线原始解码结构（Tushare 字段名，float64 元/手）。
 // 只取实际入库的列：close 是未复权收盘（转成 RawClose），vol 是成交量（手），
@@ -191,14 +191,14 @@ type RawValuation struct {
 
 // ToModelValuation 将原始每日指标转为 model.Valuation。
 //
-// 单位实测（2026-09-15，trade_date=20260908 原始返回值 vs 已知市值）：
+// 单位实测（按原始返回值 vs 已知市值）：
 //
 //	000001.SZ（平安银行）circ_mv=22859896.93 → 2286 亿，即该字段单位为**万元**；
 //	600519.SH（贵州茅台）circ_mv=163673183.9 → 16367 亿，同为万元。
 //
 // 原实现按"千元"再除以 10，把每个流通市值都缩小了 10 倍，致使门槛严了 10 倍
 // （`screen.min_circ_mv_w=500000` 名义 50 亿、实际只放行真值 ≥500 亿的票）。
-// 实测（2026-09-08 截面，data/backtest/vals.csv.gz 口径）：
+// 实测（data/backtest/vals.csv.gz 口径）：
 //
 //	circ_mv_w ≥ 500000 万元（50 亿）的真值 = 2910 只；
 //	叠加完整硬门槛（50 亿 + 换手≥1% + 0<PE≤80 + 0<PB≤10）后 = 966 只，

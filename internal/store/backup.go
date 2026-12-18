@@ -25,7 +25,7 @@ type BackupResult struct {
 // 路径由**库路径运行时推导**，不写死也不从命令行传——这是这个入口能在 IM 绑定会话里
 // 用起来的前提：那条会话的文件沙箱只放行仓库目录，命令串里一旦出现库目录外的绝对路径
 // 就被 denied_im_path_outside_session_cwd 拦下，运维就只能手工绕（11-04 那次部署正是
-// 因为备份目标在沙箱外而省掉了部署前快照，见 agent_issues #15 的偏差记录）。
+// 因为备份目标在沙箱外而省掉了部署前快照）。
 func DefaultBackupDir(dbPath string) string {
 	return filepath.Join(filepath.Dir(dbPath), "backup")
 }

@@ -7,8 +7,7 @@ import (
 	"jingzhe-trader/internal/model"
 )
 
-// TestBarQuotesForReadsAllFiveColumns 锁 BarQuotesFor 的四件事，其中第 ④ 条是策略 20261124
-// §3 点名的那个陷阱，值得单独写清楚：
+// TestBarQuotesForReadsAllFiveColumns 锁 BarQuotesFor 的四件事（第 ④ 条值得单独写清楚）：
 //  1. 缺失键 map —— 当日没出线的代码不出现在 map 里（不回一个五列全 nil 的行冒充"都没值"）；
 //  2. 按 codes + date 过滤 —— 未请求的代码、邻日的行都不得混进结果；
 //  3. 库里 NULL ⇒ 指针 nil（unknown），不是 0；

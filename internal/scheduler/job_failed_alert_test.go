@@ -28,14 +28,14 @@ func alertRow(t *testing.T, st *store.Store, code string) (model.RunTrace, bool)
 	return model.RunTrace{}, false
 }
 
-// TestJobFailedAlertSurvivesLaterSuccess 钉四时刻方案的承重假设（组长 20261119 验收硬项①）：
+// TestJobFailedAlertSurvivesLaterSuccess 钉住多时刻方案的承重假设：
 //
 // 配多个时刻后，重跑成功会把 job:<任务> 那一行的 fail 整行盖掉
 // （见 fired_single_at_test.go 的 TestMultiAtRerunOverwritesOneTraceRow）；但首跑失败当时
 // 由 cmd/jingzhe/main.go 装配的 OnJobDone 另落了一行 alert:JOB_FAILED:<任务> —— 成功那一轮
 // outcome != fail，既不报警也不写这个 subject，所以首跑的原文与时刻在库里永久留底。
 //
-// 这条不成立就不能用四时刻方案（"当天到底失败过没有"会变成不可回溯），应当场停手回方案 B。
+// 这条不成立则「当天到底失败过没有」不可回溯。
 func TestJobFailedAlertSurvivesLaterSuccess(t *testing.T) {
 	const failReason = "① 行情同步: tushare daily 失败 code=50101(transient) msg=dial tcp"
 	var runs int

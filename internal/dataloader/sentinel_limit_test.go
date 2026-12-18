@@ -7,17 +7,17 @@ import (
 	"jingzhe-trader/internal/tushare"
 )
 
-// TestSentinelUpLimitValuesBecomeUnknown 钉住组长 20261123 裁定二·方案 (a) 的上限侧面：
+// TestSentinelUpLimitValuesBecomeUnknown 钉住上限侧哨兵归一：
 // stk_limit 表达「本品种当日无价格涨跌幅限制」用的是**极值哨兵**而不是 NULL/0，必须在
 // 写入侧归一为 unknown(NULL)，消费侧不许各自复制阈值。
 //
-// 表里的三个哨兵值与 20261123 回填批的实测一一对应（上限面共 26 行 / 12 只）：
+// 表里的三个哨兵值与回填实测一一对应（上限面共 26 行 / 12 只）：
 //
 //	9999999    北交所新股 920xxx（6 行，同批 down_limit 给 0）
 //	10000000   科创板 688827.SH（5 行，同批 down_limit 给 1）
 //	100000000  创业板/主板新股 301xxx、001381、002731（15 行，同批 down_limit 给 1）
 //
-// 裁定给的是**精确值集合**，不是阈值：本用例同时钉住"相邻量级不得被顺手扩大"——
+// 判据是**精确值集合**，不是阈值：本用例同时钉住"相邻量级不得被顺手扩大"——
 // 3,300,000（3.3 万元，对应千元股涨停）必须照落，否则清洗会吃掉真值。
 func TestSentinelUpLimitValuesBecomeUnknown(t *testing.T) {
 	cases := []struct {
@@ -48,7 +48,7 @@ func TestSentinelUpLimitValuesBecomeUnknown(t *testing.T) {
 
 // TestSentinelDownLimitValuesBecomeUnknown 下限侧面：实测 20 行 `down_limit=1`
 // （0.01 元）与上面的极值上限同批出现，是"没有下限"的编码。真实跌停价到不了这一量级
-// （面值退市边缘的个股也在 10 分以上），所以按裁定的精确判据 `==1` 不会吃掉真值。
+// （面值退市边缘的个股也在 10 分以上），所以精确判据 `==1` 不会吃掉真值。
 func TestSentinelDownLimitValuesBecomeUnknown(t *testing.T) {
 	cases := []struct {
 		in        int64

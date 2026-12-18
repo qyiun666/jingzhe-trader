@@ -9,7 +9,7 @@ import (
 
 // TestToModelValuationCircMvUnit 流通市值单位回归。
 //
-// 用 2026-09-15 从 Tushare daily_basic 实拉的原始值断言：circ_mv 的单位是**万元**。
+// 用从 Tushare daily_basic 实拉的原始值断言：circ_mv 的单位是**万元**。
 // 原实现按"千元"再除以 10，把每个市值都缩小 10 倍（门槛实际变严 10 倍、喂给 LLM 的
 // 市值也小 10 倍）。这条测试用真实返回值和已知市值交叉验证，是那次错误的回归锚点。
 func TestToModelValuationCircMvUnit(t *testing.T) {

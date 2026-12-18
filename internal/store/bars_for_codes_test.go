@@ -7,10 +7,10 @@ import (
 	"jingzhe-trader/internal/model"
 )
 
-// TestBarsForCodes ETF 小漏斗的读取面：只回给定代码 × 给定日期的交集。
+// TestBarsForCodes 代码集读取面：只回给定代码 × 给定日期的交集。
 //
-// 这条约束要紧：BarCloseSeries 是全市场读法（个股因子横截面用），
-// 而 ETF 补口只有白名单几只，逐次全市场读会把 5000+ 只的日线拉进内存再丢掉；
+// 这条约束要紧：BarCloseSeries 是全市场读法（因子横截面用），
+// 而少数代码读取时若逐次全市场读会把 5000+ 只的日线拉进内存再丢掉；
 // 更要紧的是"不受历史残留行影响"——窗口日期之外的旧行不得混进流动性计算。
 func TestBarsForCodes(t *testing.T) {
 	s := openStoreForTest(t)
@@ -44,7 +44,7 @@ func TestBarsForCodes(t *testing.T) {
 			t.Errorf("越界行混入结果：%+v", p)
 		}
 	}
-	// 按代码、日期升序：RunETF 依赖"末元素就是当日那一根"来判新鲜度。
+	// 按代码、日期升序：调用方依赖"末元素就是当日那一根"来判新鲜度。
 	for i := 1; i < len(got); i++ {
 		prev, cur := got[i-1], got[i]
 		if prev.TsCode > cur.TsCode || (prev.TsCode == cur.TsCode && prev.TradeDate >= cur.TradeDate) {
@@ -62,7 +62,7 @@ func TestBarsForCodes(t *testing.T) {
 }
 
 // TestBarsForCodesUnknownCode 白名单里某只从没同步过：返回空而不是报错，
-// 由 RunETF 的资格级把它按"窗口日线不足"剔掉并计数。
+// 调用方把它按"窗口日线不足"剔掉并计数。
 func TestBarsForCodesUnknownCode(t *testing.T) {
 	s := openStoreForTest(t)
 	defer s.Close()

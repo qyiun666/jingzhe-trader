@@ -6,55 +6,37 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-// schemaDDL 全部建表 DDL（幂等 IF NOT EXISTS）。共 7 张表，本文件即结构的唯一真相源
-// （迁移体系已删除：库不跨版本升级，就没有第二份结构需要调和）。
+// schemaDDL 全部建表 DDL（幂等 IF NOT EXISTS）。共 7 张表，本文件即结构的唯一真相源。
 //
 //	状态 1  config_kv    key→value：配置键 + 单行状态 + 当日集合
 //	市场 3  trade_cal    stock_basic    daily_bar
 //	交易 2  order_ticket position
 //	轨迹 1  run_trace    任务 / 邮件 / 告警 / LLM 调用，一天一件事一行
 //
-// 建表的判据有两条，缺一律不建：
-//  1. 有点名的读者（哪个函数按什么条件读它）；
-//  2. 粒度或保留窗口与已有表不同 —— 字段长得像不算理由，能从别的表或本表别的列算出来的
-//     数就不落库（"一个数据只存一处"）。
+// 建表判据（缺一律不建）：
+//  1. 有点名的读者（按明确条件读它）；
+//  2. 粒度或保留窗口与已有表不同 —— 能从别的表或本表别的列算出来的数不落库。
 //
-// 按这两条折叠掉的三张表（不是删信息，是换存放位置）：
-//   - llm_call → run_trace：唯一键 (trade_date, ts_code, prompt_key) 就是 run_trace 的
-//     UNIQUE(trade_date, subject)，status 就是 outcome，窗口同为 90 天。见 repo_llm.go：
-//     subject = llm:<标的>:<prompt_key>，结论与理由序列化进 detail。
-//   - suspend_d → config_kv：两个读者都只要"当日停牌代码集合"，一天一行
-//     suspend:<YYYYMMDD> 存逗号分隔代码。见 MarketRepo.SaveSuspended。
-//   - daily_basic → stock_basic：估值截面每票每日一份，但全项目只有"选股当日"这一个读者，
-//     没有任何历史复算路径读旧日期；它与 stock_basic 同为"按 ts_code 的当前快照"，合并后
-//     省一张表、两个索引、一条保留规则。代价：补跑旧一日选股时估值是更新的，故 screener
-//     显式核对 val_date，不匹配就报数据不符而不是拿新估值凑。
+// 折叠进既有表的数据：
+//   - llm_call → run_trace（subject=llm:<标的>:<prompt_key>，结论与理由在 detail）；
+//   - suspend_d → config_kv（suspend:<YYYYMMDD> 存当日停牌代码集合）；
+//   - daily_basic → stock_basic（同为按 ts_code 的当前快照；补跑旧一日选股时
+//     screener 核对 val_date，不匹配即报数据不符）。
 //
-// 明确不入库的数据：
-//   - 选股过程产物（候选、信号、漏斗计数）：选股是一条顺序流水线，中间结果在内存里交给
-//     决策环节，每级进出数写日志。落库的结果只有指令单。**例外**：每日候选快照
-//     （代码/评分/因子/行业）落 run_trace 的 screen:topn 一行，供事后归因——
-//     没有当时的 score/factors，就无法回答"高分候选后来是否真的更好"。
-//   - 过程状态（任务尝试次数、耗时、产出物明细、降级清单、告警已读标记）：并入 run_trace
-//     的 outcome + detail 两列，一次写覆盖一行。
-//   - 邮件发件队列：发信同步一次，结果写一行 run_trace。不再跨进程补发 —— 那是为
-//     "SMTP 半夜挂了"设计的机制，而 SMTP 挂掉会在当日轨迹里显式失败。
-//   - 成交表：一单最多一回执（原 fill.ticket_id 的 UNIQUE 约束即为此），成交字段直接落在
-//     order_ticket 行上，避免 ts_code/direction/trade_date 三列从单据抄写。
-//   - 派生值一律不落列（存了就会出现两处不一致）：可用数量 = total_qty − today_bought；
-//     成交金额 = fill_qty × fill_price；三项费用 = 金额 × 费率配置；前后交易日 = 日历行序；
-//     是否 ST = 股票名称前缀；现金余额 = 本金/锚点 − Σ含费成交合计。
-//   - 日线涨跌幅、成交额、复权因子：全链路零消费者。量比由 vol_lot 现算，
-//     均线由 index 收盘现算。（开高低曾与它们同列"零消费者"而不入库；2026-11-23 起
-//     为"收盘封板 vs 一字板"的可分性落成本表三列，见下面 daily_bar 的口径注释。）
-//   - 指数独立表：与 daily_bar 同形同窗口、代码不重叠，直接共用 daily_bar。
-//   - 停牌并入 daily_bar：实测 190 行停牌记录里 145 行当日没有对应日线（停牌股不出线），
-//     而这 145 行正是覆盖缺口闸门豁免"该有却没行情"的依据，并列会把它丢掉。
-//   - 个股资金流、财务快照、账户日终快照、档位变更历史、资产净值曲线、新闻公告：
-//     见 ARCHITECTURE §3 各条删表理由。
-//   - 涨跌停价：仍然**不建表**（它是"每票每日一根 bar 的两个属性"，与 daily_bar 同粒度，
-//     建表就是第二个行情根）。2026-11-23 起作为 daily_bar 的 up_limit/down_limit 两列
-//     挂在既有根上，由 stk_limit 接口按 UPDATE-only 填。
+// 不入库的数据：
+//   - 选股过程产物（候选/信号/漏斗计数）：中间结果只在内存里传递；例外是每日候选
+//     快照（代码/评分/因子/行业）落 run_trace 的 screen:topn 一行供事后归因；
+//   - 过程状态（任务尝试次数、耗时、降级清单等）：并入 run_trace 的 outcome + detail；
+//   - 邮件发件队列（发信同步一次，结果写 run_trace，失败在轨迹里显式可见）；
+//   - 成交表（一单最多一回执，成交字段直接落在 order_ticket 行上）；
+//   - 派生值（可用数量 = total_qty − today_bought；费用 = 金额 × 费率；前后交易日 =
+//     日历行序；是否 ST = 名称前缀；现金余额 = 本金/锚点 − Σ含费成交合计）；
+//   - 日线涨跌幅、成交额、复权因子（零消费者；量比由 vol_lot 现算，均线由 index 收盘现算）；
+//   - 指数独立表（与 daily_bar 同形同窗口、代码不重叠，共用 daily_bar）；
+//   - 停牌独立表（当日停牌代码集合存 config_kv；停牌股当日无日线正是覆盖缺口闸门豁免的依据）；
+//   - 个股资金流、财务快照、账户日终快照、档位变更历史、资产净值曲线、新闻公告；
+//   - 涨跌停价不建表（与 daily_bar 同粒度，作为其 up_limit/down_limit 两列由
+//     stk_limit 按 UPDATE-only 填充）。
 var schemaDDL = []string{
 	// ===================== 配置与状态 =====================
 	// 只有两列：类型/凭据标记/改动人与时间都不存 —— 类型的唯一真相源是代码里的键目录
@@ -98,7 +80,7 @@ var schemaDDL = []string{
 	//
 	// WITHOUT ROWID：本表是全库唯一的窄列复合主键表，主键即唯一访问路径
 	// （按 ts_code+日期取序列、按 trade_date 取截面）。普通表要为这张表额外维护一棵
-	// 10MB 量级的主键索引（2026-09-15 实测：177K 行时主键索引 10.0MB，表数据 6.8MB），
+	// 10MB 量级的主键索引（实测 177K 行时主键索引 10.0MB，表数据 6.8MB），
 	// 而 WITHOUT ROWID 让主键 B 树本身就是表，省掉这棵索引。
 	// 代价：分批删除不能再走 rowid 子查询（见 tx.go 的 DeleteBatchedRows）。
 	// 扩展 5 列（open/high/low/up_limit/down_limit，单位分）的三条口径，缺一不可：
@@ -231,7 +213,7 @@ type TableColumns struct {
 
 // SchemaColumns 逐表列清单（schemaDDL 的权威镜像，与 SchemaTables/SchemaIndexes 同一意图）。
 //
-// 它存在的理由是 agent_issues #8 的教训：`CREATE TABLE IF NOT EXISTS` 对已存在的表
+// 它存在的理由是：`CREATE TABLE IF NOT EXISTS` 对已存在的表
 // 是纯加法 —— 新二进制预期新列、旧库没有该列时，表级清点照样报"库结构与现役
 // schema 一致"（假绿），要到第一条读该列的 SQL 在运行期炸出来才知道。
 // 启动期 ensureColumns 按本清单补可回填的缺列，AuditSchema 把剩余差异（补不了的缺列、

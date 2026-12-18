@@ -1,6 +1,6 @@
 // Package market 交易日推算、涨跌停/停牌/整手/T+1 规则、佣金税费、有效期计算。
 //
-// 依赖方向（ARCHITECTURE §1.1）：market 只依赖 model，禁止 import store（数据是纯函数，由调用方传入）。
+// 依赖方向：market 只依赖 model，禁止 import store（数据是纯函数，由调用方传入）。
 package market
 
 import (
@@ -10,7 +10,7 @@ import (
 )
 
 // Loc 全系统唯一时区：Asia/Shanghai (UTC+8)。
-// 禁止各处 time.Local 或 Asia/Shanghai 混用（NAS 上 time.Local 可能是 UTC，§11.3）。
+// 禁止各处 time.Local 或 Asia/Shanghai 混用（NAS 上 time.Local 可能是 UTC）。
 var Loc = time.FixedZone("CST", 8*3600)
 
 // parseDate 以 Loc 解析 YYYYMMDD。
@@ -29,7 +29,7 @@ func CheckDate(date string) error {
 	return nil
 }
 
-// IsTradeDay 交易日判定。日历缺失 → 返回 true（宁可空跑不可整天不动，PRD P0-2）。
+// IsTradeDay 交易日判定。日历缺失 → 返回 true（宁可空跑不可整天不动）。
 func IsTradeDay(cal map[string]bool, date string) bool {
 	open, ok := cal[date]
 	if !ok {

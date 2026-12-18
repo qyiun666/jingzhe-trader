@@ -131,7 +131,7 @@ func TestMCPSmoke(t *testing.T) {
 	// 7. 非法指令单状态必须报错：静默返回空列表会让 agent 误判"今日无指令"
 	mcpCallErr(t, ts, "get_tickets", map[string]interface{}{"date": "20260901", "status": "rejected"})
 
-	// 8. sync_portfolio：首次写入本金，二次拒绝覆盖（验收 #14）
+	// 8. sync_portfolio：首次写入本金，二次拒绝覆盖
 	positions := []interface{}{
 		map[string]interface{}{"ts_code": "600519.SH", "total_qty": 100, "today_bought": 100, "cost_price": 1500.5},
 		map[string]interface{}{"ts_code": "000001.SZ", "total_qty": 1000, "cost_price": 11.2, "high_price": 12.8},

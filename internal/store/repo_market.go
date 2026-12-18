@@ -214,12 +214,11 @@ func (r *MarketRepo) UpdateBarQuote(ctx context.Context, tsCode, tradeDate strin
 //
 // 为什么把 raw_close 与两列限价捆在同一个类型里、而不是让调用侧自己拼：封板判定就是
 // 真实收盘价比真实限价，两个操作数分在两条读法上必然有人拿 close（前复权）去比
-// up_limit。20261123 实测这种误用的代价 —— 当日 5,426/5,570 行复权因子≠1，
-// `raw_close=up_limit` 命中 152 只，`close=up_limit` 只剩 2 只，等于把封板面读没。
-// 本类型**刻意没有 Close 字段**：编译面上就不给误用留路径（组长 20261123 裁定三）。
+// up_limit。实测复权因子≠1 的行里用 close 比会把封板面读没。
+// 本类型**刻意没有 Close 字段**：编译面上就不给误用留路径。
 //
-// open/high/low 三列服务阶段1.5 的封板形态分类（立项 2026-12-02：一字 O=H=L=涨停 /
-// 尾盘板 L<涨停；判定在 signal 侧，store 只给数据）。
+// open/high/low 三列服务封板形态分类（一字 O=H=L=涨停 / 尾盘板 L<涨停；
+// 判定在 signal 侧，store 只给数据）。
 //
 // 五列价族三态一致：非 nil=有值，nil=库里 NULL=unknown（含"接口给的是无涨跌幅限制的
 // 哨兵极值"这类已在写入侧归一的情形，见 dataloader 的 upLimitFen/downLimitFen）。
@@ -287,14 +286,13 @@ func nullFen(v sql.NullInt64) *model.Fen {
 // BarQuotesFor 取指定代码集在指定交易日的 5 列扩展价族，返回**缺失键 map**（当日没出线的
 // 代码根本不出现在 map 里，判读与 LimitRowsFor 同一条口径）。
 //
-// 复用 BarQuote 而不是另立回收专用结构（策略 20261124 §2 的建议，组长 11-23 裁定 3 的
-// "1 个方法 + 最小形状"由此落成 0 新类型）：BarQuote 的五个字段就是回收要用的五列，
-// 且它的三态表达（*Fen，nil=库里没这个数）与裁定【1】同口径。**五列必须取全**——只选
+// 复用 BarQuote 而不是另立回收专用结构：BarQuote 的五个字段就是回收要用的五列，
+// 且它的三态表达（*Fen，nil=库里没这个数）与 LimitRow 同口径。**五列必须取全**——只选
 // open/high/low 三列却返回 BarQuote，会让 UpLimit/DownLimit 以 nil 出现，而 nil 在本类型里
 // 的既有含义是"库里这一列是 NULL＝交易所没供这个档"，"我没读这列"与"这列没值"就共用同一个
-// 字面量（策略 §3 点名的陷阱）。
+// 字面量。
 //
-// 按代码集过滤而不是取全市场截面（组长 11-23 裁定 3）：回收只需要上一交易日 TopN 的十几只，
+// 按代码集过滤而不是取全市场截面：回收只需要上一交易日 TopN 的十几只，
 // 走主键 (ts_code, trade_date) 比再扫一遍 idx_bar_date 全表小一个量级。全市场截面已有
 // LimitRowsFor 承担，两者不重复。
 //
@@ -341,7 +339,7 @@ func (r *MarketRepo) BarQuotesFor(ctx context.Context, tradeDate string, codes [
 //   - 返回行数 < 在市股票数的一半；
 //   - 有效估值行（PE 与 PB 都非 0）< 返回行数的一半。
 //
-// 为什么不能照写：daily_basic 在 16:30 可能尚未发布（agent_issues #13），
+// 为什么不能照写：daily_basic 在 16:30 可能尚未发布，
 // 旧实现会把全表 PE/PB 覆盖成空值、val_date 盖成当日，估值筛把整池筛光，
 // 且 18:00 自检只数 val_date 行数，看不出来。宁保留旧截面并在门禁上显式失败，
 // 也不拿一份残缺截面做当日决策。

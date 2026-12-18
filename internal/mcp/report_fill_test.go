@@ -9,7 +9,7 @@ import (
 	"jingzhe-trader/internal/model"
 )
 
-// TestReportFillWiringUsesTodayForOpenDate 回归 2026-10-23 601328 现场：
+// TestReportFillWiringUsesTodayForOpenDate 回归跨日单建仓日现场：
 // 指令单 10-22 生成、10-23 成交，MCP report_fill 的 date 参数仍可能指向前一天
 // （用于按日匹配单据）。接线必须把"实际今天"作为 FillDate，否则持仓建仓日
 // 少算一天，最小持有期保护跟着少算一天。

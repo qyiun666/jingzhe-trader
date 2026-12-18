@@ -1,10 +1,10 @@
-// Package ticket 指令单状态机、成交回执记账、账户资产推算（ARCHITECTURE §2.8）。
+// Package ticket 指令单状态机、成交回执记账、账户资产推算。
 //
 // 核心契约：
-//   - OrderTicket 是人在回路的唯一载体，回执的唯一锚点（D3）；
-//   - 7 个必填字段缺失即拒绝生成（验收 #9）；
+//   - OrderTicket 是人在回路的唯一载体，回执的唯一锚点；
+//   - 7 个必填字段缺失即拒绝生成；
 //   - 状态流转全部走 Transition，结果就写在指令单行上（非法转移报错）；
-//   - 账本（成交列/position/现金）写库失败一律上抛（验收 #11）。
+//   - 账本（成交列/position/现金）写库失败一律上抛。
 package ticket
 
 import (
@@ -19,13 +19,13 @@ import (
 	"jingzhe-trader/internal/store"
 )
 
-// 哨兵错误（§11.1：跨包判等用 errors.Is）。
+// 哨兵错误（跨包判等用 errors.Is）。
 var (
 	ErrIllegalTransition = errors.New("非法指令单状态转移")
 	ErrTicketNotFound    = errors.New("指令单不存在")
 	ErrRequiredField     = errors.New("指令单必填字段缺失")
 	// ErrPriceSanity 价格防呆：入参价格超出 A 股合理区间，或与同一只票的参考价差出一个
-	// 数量级（量纲写错）。组合同步与成交回执都在**动账本之前**拒绝整次调用（agent_issues #12-A）。
+	// 数量级（量纲写错）。组合同步与成交回执都在**动账本之前**拒绝整次调用。
 	ErrPriceSanity = errors.New("价格超出合理区间或与参考价严重偏离")
 	// ErrCostMissing 有持仓却不给成本价：0 成本会把止损线算成 0 而永不触发，
 	// 是比量纲错更隐蔽的静默失效（单位传错至少还有 M3 误报能暴露）。
@@ -43,7 +43,7 @@ func NewService(st *store.Store) *Service { return &Service{st: st} }
 // Create 由信号生成指令单（drafted）。
 //
 // 必填字段：trade_date / ts_code / name / direction / qty(>0) / reason / valid_until，
-// 任一缺失返回 ErrRequiredField（验收 #9）。有效期 = 下一交易日 15:00（EOD）。
+// 任一缺失返回 ErrRequiredField。有效期 = 下一交易日 15:00（EOD）。
 //
 // 不接风控参数：止损价与本单占比按风控参数随时可重算，单据不复述一份会过期的副本；
 // 信号来自哪条规则只写日志（sig.Rule），不占列。

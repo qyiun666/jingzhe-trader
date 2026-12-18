@@ -7,20 +7,20 @@ import (
 	"testing"
 )
 
-// TestScreenSnapshotCallSiteDerivesLimitBrief 接线锁（T13，与接线同 commit）：调用
-// writeScreenSnapshot 的那个函数体内必须真的存在一次 LimitBrief 取用，并且**最后一个实参**
-// 就是它（或由它赋值的局部变量）。
+// TestScreenSnapshotCallSiteDerivesLimitBrief 接线锁：调用 writeScreenSnapshot 的
+// 函数体内必须真的存在一次 LimitBrief 取用，并且**最后一个实参**就是它
+// （或由它赋值的局部变量）。
 //
-// 为什么要有这一条：涨跌停观测没有开关（组长 11-18 20:25 裁定②），「limit_brief 键没出现」
-// 只剩一个解释——写那行 detail 的二进制还没接线。signal 侧的产出用例与 model 侧的载荷形状用例
-// 都只能证明"函数对"、证不了"当日那行里真有这个键"；11-10 的故障形态正是产出齐备、消费零调用，
-// 而彼时全仓测试全绿。接线锁必须与接线同 commit，否则锁不住。
+// 为什么要有这一条：涨跌停观测没有开关，「limit_brief 键没出现」只剩一个解释——
+// 写那行 detail 的二进制还没接线。产出用例与载荷形状用例只能证明"函数对"，证不了
+// "当日那行里真有这个键"（产出齐备、消费零调用的故障形态在全仓测试全绿时也会发生）。
+// 接线锁必须与接线同 commit，否则锁不住。
 //
-// 变异对照（本批落地后逐条实测，任何一条没红就是这条锁失效）：
+// 变异对照（任何一条没红就是这条锁失效）：
 //
 //	① 调用点最后实参换成 ""                      → 必须红（omitempty 会让键整个消失）
 //	② 调用点最后实参换成 rep.SectorShadowBrief() → 必须红（两个观测键同形，归因作废）
-//	③ LimitBrief 取了但结果只落 _ / 没进实参      → 必须红（本条比 sector 先例多出来的强度）
+//	③ LimitBrief 取了但结果只落 _ / 没进实参      → 必须红
 //	④ 接线整段删掉                                → 必须红（checked==0 兜住改名或搬走）
 func TestScreenSnapshotCallSiteDerivesLimitBrief(t *testing.T) {
 	fset := token.NewFileSet()

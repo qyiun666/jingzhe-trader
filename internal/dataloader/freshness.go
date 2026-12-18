@@ -1,6 +1,6 @@
 // Package dataloader 数据接入编排（L3）：日历/日线/财务同步 + 校验 + 新鲜度门禁。
 //
-// 依赖方向（ARCHITECTURE §1）：dataloader 依赖 store（仓储）、tushare/quote（适配层）、
+// 依赖方向：dataloader 依赖 store（仓储）、tushare/quote（适配层）、
 // model、market、observability；不直接触网（网络只在适配层）。
 package dataloader
 
@@ -13,7 +13,7 @@ import (
 	"jingzhe-trader/internal/store"
 )
 
-// 新鲜度门禁失败码（每项独立分支，均有单测，验收 #9）。
+// 新鲜度门禁失败码（每项独立分支，均有单测）。
 const (
 	CodeCalMissing   = "CAL_MISSING"    // 交易日历缺失目标日
 	CodeNotTradeDay  = "NOT_TRADE_DAY"  // 非交易日（非阻断，跳过）
@@ -31,7 +31,7 @@ const freshnessIndex = store.MarketIndex
 
 // FreshnessGate 数据新鲜度门禁（八检查，每项独立失败码）。
 //
-// 检查项（ARCHITECTURE §7 / 任务规格）：
+// 检查项：
 //  1. CalendarOK  交易日历含目标日（缺失→CAL_MISSING，阻断）
 //  2. IsTradeDay  目标日为交易日（非交易日→NOT_TRADE_DAY，非阻断，跳过）
 //  3. BarDate     目标日日线存在（缺失→BAR_STALE，阻断）
@@ -207,7 +207,7 @@ func (g *FreshnessGate) checkCoverage(ctx context.Context, tradeDate string) Che
 	}
 	// 持仓也必须纳入覆盖：候选池只含 list_status='L'，退市/长期停牌/手工同步的
 	// 标的可能不在其中，而它们照样要读日线算市值与止损参考。只查候选池时，
-	// 这类持仓缺线会拖到 Assets/高点更新才以硬失败暴露（agent_issues #3 残余）。
+	// 这类持仓缺线会拖到 Assets/高点更新才以硬失败暴露。
 	hold, err := g.store.TradeRepo().HoldingCodes(ctx)
 	if err != nil {
 		return failItem("MissingCodes", CodeCoverageGap, fmt.Sprintf("读取持仓代码失败: %v", err))

@@ -1,6 +1,6 @@
 // Package model 定义全系统领域模型与纯计算类型。
 //
-// 硬约束（ARCHITECTURE §11.4）：本包零 internal 依赖，只依赖标准库。
+// 硬约束：本包零 internal 依赖，只依赖标准库。
 // 金额/价格统一用 Fen（分），数量统一用 Qty（股），业务层禁止用 float64 表示金额。
 package model
 
@@ -89,8 +89,8 @@ const PriceRefMaxRatio = 8
 // CheckTradePriceRange 校验价格在 A 股合理区间内。0 视为"未给出"，由调用方决定默认值。
 //
 // 对外入参的量纲约定是"元"（库里存"分"），换算点错一次就是 100 倍：
-// agent_issues #12-A（20261015）里 5.07 元的成本被写成 507，止损线随之被算成 466 元，
-// 系统每次都判"已跌破止损"，直接误发 M3 紧急邮件惊扰用户。
+// 量纲写错时（如 5.07 元的成本被写成 507），止损线会被算成数百元，
+// 系统每轮都判"已跌破止损"而误发紧急邮件。
 func (f Fen) CheckTradePriceRange(label string) error {
 	if f == 0 {
 		return nil

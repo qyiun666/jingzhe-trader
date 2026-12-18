@@ -13,7 +13,7 @@ import (
 //
 // 选股过程（漏斗每级进出数、候选名单、降级观察名单）不落库——一条流水线内内存传参，
 // 计数只写日志，唯一落库的结果是 order_ticket。
-// 只做 CRUD，不包含任何筛选/打分业务判断（§11.5）。
+// 只做 CRUD，不包含任何筛选/打分业务判断。
 type ScreenRepo struct {
 	rdb *sqlx.DB
 }
@@ -167,7 +167,7 @@ func (r *ScreenRepo) BarCloseSeries(ctx context.Context, dates []string) ([]Clos
 // BarsForCodes 读取指定代码集在指定交易日窗口内的日线点（按代码、日期升序）。
 //
 // 为什么不复用 BarCloseSeries：那个读法按日期取全市场（~5500 只 × 20 天），
-// ETF 白名单只有个位数标的，为它们再扫一遍全市场既慢又会让个股截面的内存占用翻倍。
+// 只为少数代码读取时再扫一遍全市场既慢又会让截面的内存占用翻倍。
 // 主键是 (ts_code, trade_date)，代码集与日期集双过滤正好走主键。
 func (r *ScreenRepo) BarsForCodes(ctx context.Context, codes, dates []string) ([]ClosePoint, error) {
 	if len(codes) == 0 || len(dates) == 0 {
@@ -238,11 +238,10 @@ func indexColumns(window int) string {
 const MarketIndex = "000300.SH"
 
 // MarketMAWindow 指数日线在同步与保留上保证的最小深度（交易日）：
-// 60 为沪深300 2014-2026 实测的收益/回撤折中档
-// （notes/implemented/feature/2026-09-07-大盘门槛MA20换MA60.md）。
+// 60 为沪深300 收益/回撤的折中档。
 // 门槛的**计算窗口**已可配置（screen.gate_ma_window），本常量退居为读取窗口的
 // 上限与同步回补/保留豁免的最小深度：配置窗口不得超过它，否则均线会因数据不够
-// 而不可算——那是把配置项变成每日事故的开关。
+// 而不可算——那是把配置项变成每日故障的开关。
 const MarketMAWindow = 60
 
 // MarketGate 大盘门槛的生效口径（组合根从 config screen.gate.* 构建后注入）。
@@ -250,7 +249,7 @@ const MarketMAWindow = 60
 type MarketGate struct {
 	Enabled bool
 	Window  int // 均线窗口（交易日），1..MarketMAWindow
-	// ConfirmDays 转强防抖（定参④，2026-11-03）：需要连续 N 个交易日收盘 ≥ 当日
+	// ConfirmDays 转强防抖：需要连续 N 个交易日收盘 ≥ 当日
 	// 均线才认定"转强"（放开常规风控档）。转弱方向不受它影响，当日跌破即收缩。
 	// 0/1 = 只看当日，即加防抖之前的历史口径（回退开关）。
 	ConfirmDays int

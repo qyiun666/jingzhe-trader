@@ -11,14 +11,15 @@ package scheduler
 // 每个大方法的成功/失败由 Scheduler.runJob 统一落 run_trace（一行一个最终结果），
 // 大方法内部不再单独落库。
 //
-// 失败后当天要不要再跑，取决于 Scheduler.dueTriggers 的 fired 预标记（实测语义，
-// 别按"失败冷却 30 分钟"字面推）：fired 在执行**之前**就打、失败不回滚、内存态当天不清，
-// 所以只配一个时刻的任务，只要真跑过一次（无论成败）当天就不会再自动重跑 ——
-// 20261118 的 16:31 fail 之后 2h41m 没有任何第二次执行，就是这个机制。
-// 想当天再有一次机会，得在同一条 scheduler.pipeline 里配多个时刻（逗号分隔，每个时刻是
-// 不同 key 才有后续窗口），或靠进程重启（fired 清空后按 run_trace 补跑判定追回当日未做成任务）。
-// 30 分钟冷却只决定某个**已配置的**后续时刻能否放行，不会凭空多造一个时刻；
-// 当日已成（ok 或 partial）则任何后续时刻都直接跳过，不会天天双跑。
+// 失败后当天是否再跑由 Scheduler.dueTriggers 的 fired 预标记决定（实测语义，别按
+// "失败冷却 30 分钟"字面推）：fired 在执行**之前**标记、失败不回滚、内存态当天不清，
+// 所以单 At 任务只要真跑过一次（无论成败）当天都不会自动重跑。要当天再有一次机会，
+// 需在同一 scheduler.* 键配置多个逗号分隔的时刻（每个时刻是独立 key），或靠进程重启
+// （fired 清空后按 run_trace 轨迹补跑当日未做成任务）。
+// 30 分钟冷却只决定某个**已配置的**后续时刻能否放行，不会凭空多造时刻；
+// 当日已成（ok 或 partial）则后续时刻一律 shouldSkip 跳过。
+// 首跑失败另落一行 alert:JOB_FAILED:<任务>（OnJobDone），后续成功只覆盖 job: 行、
+// 不改写该 alert 行，失败原文与时刻永久留底。
 //
 // 16:30 的流水线不含发信步骤：邮件由 09:00 / 18:00 两个独立任务读表发出，
 // 这样流水线即使中断重跑也不会重复发信。保留清理挂在 18:00 日报之后。
@@ -122,7 +123,7 @@ func (d Deps) raiseUTrace(rc *observability.RunCtx, code, title, content string)
 // JobEveningPipeline 收盘后一条流水线任务名（调度器注册名，日报引用其结论时用）。
 const JobEveningPipeline = "evening_pipeline"
 
-// 任务级执行上限（组长 20261023 第 0 批定：盘中 2min / 管线 30min / 日报 10min）。
+// 任务级执行上限（盘中 2min / 管线 30min / 日报 10min）。
 // 早盘与 17:00 发信同属短任务，统一 10min。超时按 fail 落轨迹并触发 JOB_FAILED。
 const (
 	jobTimeoutMorning  = 10 * time.Minute
@@ -142,7 +143,7 @@ const reviewDeadlineFallback = 12 * time.Minute
 
 // pipelineJobTimeout 任务级上限必须容得下评审链的整轮预算，否则调度器会先于评审
 // 把任务掐死——评审的失败行与 LLM_FAILED 降级来不及落库，当天轨迹看上去像"什么都没发生"
-// （agent_issues #14 的 20261030：20 只候选的 value 阶段全部消失）。
+// （20 只候选的 value 阶段曾整体消失而轨迹看不出原因）。
 // 把两者绑成一条推导而不是两处常量：有人把 review_deadline 调到 30 分钟以上时，
 // 这里自动扩，不需要谁记得同步改另一个数。下限仍是原来的 30min。
 func pipelineJobTimeout(d Deps) time.Duration {

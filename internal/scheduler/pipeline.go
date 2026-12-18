@@ -35,7 +35,7 @@ func MarketGateOf(cfg ConfigReader) store.MarketGate {
 		enabled = true
 	}
 	// 转强防抖天数（定参④）。**显式配置的 0/1 必须尊重**——那是"只看当日收盘"的历史
-	// 口径回退开关（组长定参要求可回退）；只有读不出来或负值才兜底成默认档，
+	// 口径回退开关（显式配置可回退）；只有读不出来或负值才兜底成默认档，
 	// 上限钳到装配期同一个数，防的是"一个手滑的大数把转强永远锁死"。
 	cd, err := strconv.Atoi(strings.TrimSpace(cfg.GetString("screen.gate_confirm_days")))
 	if err != nil || cd < 0 {
@@ -150,7 +150,7 @@ func eveningPipeline(ctx context.Context, rc *observability.RunCtx, d Deps) erro
 	}
 	// 阶段2 财务因子影子（无条件观测，无开关）：只观测个股候选的 PIT 财务指标，只留痕。
 	//
-	// 只取 Kind=="" 的个股：ETF 没有财务指标口径，计进分母会把"不适用"混成 unknown。
+	// 只取 Kind=="" 的个股：非个股标的没有财务指标口径，计进分母会把"不适用"混成 unknown。
 	// d.Dataloader 为 nil 只发生在测试里（组合根恒注入）⇒ 不观测、载荷不写 fund 键，
 	// 既有载荷形状逐字节不变。取数失败不打断整链（与 limit 观测同一纪律），
 	// 缺口只数进摘要（failed），让"取数挂了"与"这批票都没公告"可区分。
@@ -202,7 +202,7 @@ func eveningPipeline(ctx context.Context, rc *observability.RunCtx, d Deps) erro
 
 // recoverT1Shadow 用当日实际行情回收"上一交易日 TopN 影子单"，一次运行只出一行日志。
 //
-// 阶段1 纯观测（组长 20261124 派工 3-b）：不落库、不进 screen:topn 载荷、不加 subject、
+// 纯观测：不落库、不进 screen:topn 载荷、不加 subject、
 // 不加配置键 —— 回收结论每天用当日数据现算，没有需要持久化的状态。
 //
 // 回收对象刻意取上一交易日的候选清单并按买向判：limit_brief 当日答的是"收盘那一刻买不买得到"，
@@ -448,7 +448,7 @@ func prevCalendarDate(date string) (string, error) {
 // writeScreenSnapshot 落当日候选快照。funds 是财务影子的观测结果（阶段2/3，纯观测）：
 // nil = 未观测（无个股候选 / Dataloader 缺席），此时载荷不写任何 fund 键、与旧形状逐字节相同；
 // 非 nil = 观测过，恒写 fund_brief 与 fund_rank_brief 两句（0/N 也写），与「没算过」在数据面上可分。
-// 两个键按此序追加在载荷末尾：接力重建（去掉尾部键后与未观测载荷逐字节相同）是验收硬项。
+// 两个键按此序追加在载荷末尾：去掉尾部键后必须与未观测载荷逐字节相同。
 // limitBrief 必须留在参数末位：接线锁（pipeline_limit_brief_wiring_test.go）按最后一个实参认它。
 func writeScreenSnapshot(ctx context.Context, d Deps, date string, cands []model.Candidate, rp risk.RiskParams,
 	sectorShadowBrief string, funds *dataloader.FinaObservation, limitBrief string) error {
@@ -662,7 +662,7 @@ func emptyReason(rep *screener.Report) string {
 			break
 		}
 	}
-	// 整手窗口筛光是设计内结果（B1 + 组长 20261104 批复）：小账户 + 弱势档的
+	// 整手窗口筛光是设计内结果：小账户 + 弱势档的
 	// [单笔下限, 单票上限] 只有约 293 元宽，100 股步距下存在一只都下不了单的合法日子。
 	// 这句必须与 screener.raiseEmptyAlert 的 partial 分级同口径，否则 trace 说"设计内"
 	// 而邮件说"筛光候选"，读的人仍会当成故障。
@@ -687,7 +687,7 @@ func itoa(n int) string { return fmt.Sprintf("%d", n) }
 //
 // 返回第二个值是**本轮生效的风控参数**：弱势判定要收缩风控，而漏斗必须和决策链用同一条
 // 单票上限线，所以收缩在这里一次完成、把结果交回调用方，而不是"漏斗用旧口径选完、
-// 决策链再按新口径把高价股全部否决"（那正是 20260930/20261008 的实跑形态）。
+// 决策链再按新口径把高价股全部否决"。
 //
 // 现金是这道闸门必需 inputs：拿不到就失败——那等于在最该保守的时候默认放行买入。
 // 指数口径则随 gate 分两种：gate.Enabled 时读不到/算不出均线同样失败（历史行为，
@@ -726,7 +726,7 @@ func ScreenBudget(ctx context.Context, st *store.Store, led *ticket.Ledger,
 	}
 	// 单票上限按生效后的 rp 算：弱势收缩在上一步已经落进 rp。
 	b.CapFen = rp.SingleCapFen()
-	// 单笔下限同批注入（20261104 策略 B1）：漏斗的"可用资金"这一级要判的是整手金额能否
+	// 单笔下限同批注入：漏斗的"可用资金"这一级要判的是整手金额能否
 	// 落进 [下限, 上限]，而不只是"一手买得起"。下限算式只在 risk 里有一份，这里传值
 	// 而不是让 screener 再抄一遍——两处各抄就会漂移，症状是"候选进来了却被风控全斩"。
 	b.MinFen = rp.MinAmountFloor()
@@ -739,7 +739,7 @@ func ScreenBudget(ctx context.Context, st *store.Store, led *ticket.Ledger,
 // 就把恶化判成没恶化是静默放行），而这里闸门已开、弱势只影响仓位收缩幅度，
 // 数据不可用就按最保守的"弱势"处理并把这个原因写进 note 供归因。
 //
-// 定参④（2026-11-03）把"站上均线"与"认定转强"拆成两件事：
+// 口径把"站上均线"与"认定转强"拆成两件事：
 //   - 转弱**快**：当日收盘跌破均线立刻收缩到试探档（下面的 < 分支，一天都不等）；
 //   - 转强**慢**：当日收盘站上均线还不够，要连续 gate.ConfirmDays 日都站上各自的
 //     当日均线才放开常规档。单日反抽就把单票上限从 10% 放回 40%、总仓从 20% 放回 90%，
@@ -907,10 +907,9 @@ func buildTickets(ctx context.Context, rc *observability.RunCtx, d Deps, date st
 	}
 	if rep.Rejected > 0 && rep.Tickets == 0 && rep.Approved+rep.SellSignals > 0 {
 		// 否决全部来自设计内运行期开关时，"0 买单"是当日结论而不是故障：只落降级
-		// （outcome=partial，进日报「今日结论」），不占 urgent/M6 紧急通道。
-		// 11-03 那次是 weak_buy_enabled=false 拒掉唯一批准的买单，照样发了 M6——
-		// 紧急通道被常态产出占用，真故障来时会被告警疲劳吞掉（与 SOP 红线⑥
-		// "盘中 data_fresh=false 不报警"同一类误报）。口径由组长 20261104 定。
+		// （outcome=partial，进日报「今日结论」），不占 urgent/M6 紧急通道——紧急通道
+		// 被常态产出占用，真故障来时会被告警疲劳吞掉（与"盘中 data_fresh=false
+		// 不报警"同一类误报）。
 		if gates, ok := designGateRules(rep.Rejections); ok {
 			rc.Degrade("ALL_REJECTED", fmt.Sprintf(
 				"否决 %d 条，全部来自设计内开关 %s（政策否决，非故障；回退键见 risk 规则名）",
@@ -934,7 +933,7 @@ func buildTickets(ctx context.Context, rc *observability.RunCtx, d Deps, date st
 // designGateRules 判这批否决是不是**全部**出自设计内运行期开关，返回命中的规则名。
 //
 // 只有 weak_buy_disabled（弱势买入闸）与 friction_gate（摩擦闸）算"政策说不买"：
-// 它们是组长定参时**故意**让买入链空转的开关，每天照样被拒是预期产出。
+// 它们是配置层**故意**让买入链空转的开关，每天照样被拒是预期产出。
 // 其余规则名（额度上限、现金不足、一手买不起、行业上限、非法价格…）说明账户结构或
 // 数据出了问题，必须仍走 urgent——宁可多报一封，不可把真故障收进静默分支。
 // 空清单一律返回 false：没有否决记录就没有"全为设计内"可判，不改变原 urgent 行为。
