@@ -17,11 +17,17 @@ type CheckResult struct {
 	Detail string
 }
 
-// BuildDailyChecks 六类产出物自检（日报的"当天失败汇报"）：
+// BuildDailyChecks 六类产出物自检的严格口径（当日无 mail:M5 行即判未发送），供发送后复核：
 // 日历覆盖 / 日线行数 / 每日指标行数 / 待买卖表 / 日报邮件 / 任务状态。
 // 只看结果表与当日轨迹 —— 选股条数、漏斗诊断、信号明细属过程产物，只写日志，不入库也不在此复算。
 // 纯读库，无副作用。
 func BuildDailyChecks(ctx context.Context, st *store.Store, date string, minBarRows int) []CheckResult {
+	return buildDailyChecks(ctx, st, date, minBarRows, false)
+}
+
+// buildDailyChecks m5Pending=true 表示在 M5 发送前自检：当日尚无 mail:M5 行属预期，
+// 该项标「待发送」而非判失败；已有 fail 轨迹仍按失败汇报。
+func buildDailyChecks(ctx context.Context, st *store.Store, date string, minBarRows int, m5Pending bool) []CheckResult {
 	var rs []CheckResult
 
 	// 1. 交易日历覆盖未来 ≥ 30 天
@@ -68,10 +74,13 @@ func BuildDailyChecks(ctx context.Context, st *store.Store, date string, minBarR
 		return rs
 	}
 
-	// 5. M5 日报邮件（缺行或 fail → MAIL_NOT_SENT，验收 §10.5-11）
+	// 5. M5 日报邮件：缺行或 fail → MAIL_NOT_SENT；发送前生成正文时缺行是预期（本封即 M5）
 	MAIL_NOT_SENT := "MAIL_NOT_SENT"
 	m5 := findTrace(traces, model.TraceMail(model.MailM5))
 	switch {
+	case m5 == nil && m5Pending:
+		rs = append(rs, CheckResult{Name: "日报邮件", OK: true,
+			Detail: "待发送（本封即 M5，发送后落当日轨迹）"})
 	case m5 == nil:
 		rs = append(rs, CheckResult{Name: "日报邮件", OK: false, Code: MAIL_NOT_SENT,
 			Detail: "当日轨迹无 mail:M5 行（日报未执行或进程中途退出）"})
@@ -109,9 +118,10 @@ func BuildDailyChecks(ctx context.Context, st *store.Store, date string, minBarR
 	return rs
 }
 
-// BuildDailyBlock 渲染日报自检区块（M5 正文组成，验收 §10.5-11 的"日报自检区块"）。
+// BuildDailyBlock 渲染日报自检区块（M5 正文组成，发送前生成）：
+// 此时当日 mail:M5 轨迹尚未写入属预期，该项标「待发送」而非判失败；已有 fail 轨迹仍报失败。
 func BuildDailyBlock(ctx context.Context, st *store.Store, date string, minBarRows int) string {
-	rs := BuildDailyChecks(ctx, st, date, minBarRows)
+	rs := buildDailyChecks(ctx, st, date, minBarRows, true)
 	var b strings.Builder
 	b.WriteString("== 静默失败自检（6 项）==\n")
 	for _, r := range rs {

@@ -1,6 +1,6 @@
 // Package dataloader 数据接入编排（L3）：日历/日线/财务同步 + 校验 + 新鲜度门禁。
 //
-// 依赖方向（ARCHITECTURE §1）：dataloader 依赖 store（仓储）、tushare/quote（适配层）、
+// 依赖方向：dataloader 依赖 store（仓储）、tushare/quote（适配层）、
 // model、market、observability；不直接触网（网络只在适配层）。
 package dataloader
 
@@ -330,14 +330,24 @@ func (d *Dataloader) syncOneDay(ctx context.Context, rc *store.MarketRepo, date 
 		zap.Int("limit_unknown", len(bars)-limitHit),
 		zap.Int("limit_dropped", len(limMap)-limitHit),
 		zap.Int("ohlc_unknown", ohlcNil), zap.Int("quote_miss", quoteMiss))
+	// 缺复权因子按 unknown 降级：新股首日上游 adj_factor 晚于 daily 落库是常态，
+	// 单票缺失不能阻断整条收盘链（估值/停牌/选股）。缺失比例超过阈值则视为上游
+	// adj_factor 整体缺档，必须失败 —— 否则会静默丢掉全市场行情。
+	const maxMissingAdjRatio = 0.05
 	if len(noAdj) > 0 {
-		return fmt.Errorf("%s 有 %d 只个股缺复权因子（前 5 只 %s），adj_factor 与 daily 不同日",
-			date, len(noAdj), strings.Join(firstN(noAdj, 5), ","))
+		ratio := float64(len(noAdj)) / float64(len(bars))
+		if ratio > maxMissingAdjRatio {
+			return fmt.Errorf("%s 有 %d/%d 只个股缺复权因子（前 5 只 %s），adj_factor 与 daily 不同日",
+				date, len(noAdj), len(bars), strings.Join(firstN(noAdj, 5), ","))
+		}
+		observability.S().Warnw("部分个股缺复权因子，已按 unknown 跳过",
+			"date", date, "missing", len(noAdj), "total", len(bars),
+			"first", strings.Join(firstN(noAdj, 5), ","))
 	}
 	if err := rc.SaveValuation(ctx, date, dbs); err != nil {
 		if errors.Is(err, store.ErrValuationSparse) {
 			// 保留旧估值截面，不让残缺截面进入当日决策；门禁会因 val_date 不是当日
-			// 而显式失败，这比"全员 PE=0 → 0 候选"更容易归因（agent_issues #13）。
+			// 而显式失败，这比"全员 PE=0 → 0 候选"更容易归因。
 			observability.S().Warnw("估值截面覆盖不足，跳过写入并保留旧值",
 				"date", date, "err", err.Error())
 			d.raiseAlert(ctx, "VALUATION_SKIPPED",
@@ -369,16 +379,15 @@ func fenPtr(v model.Fen) *model.Fen {
 }
 
 // noLimitUpSentinel 是 stk_limit 表达「本品种当日无价格涨跌幅限制」用的极值哨兵，
-// 不是价格。实测（20261123 回填批，26 行 / 12 只）三种量级：
+// 不是价格。实测三种量级：
 //
-//	9999999（99,999.99 元）—— 北交所新股 920xxx，6 行，同批 down_limit 给 0
-//	10000000（100,000.00 元）—— 科创板 688827.SH，5 行，同批 down_limit 给 1
-//	100000000（1,000,000.00 元）—— 创业板/主板新股 301xxx/001381/002731，15 行，同批 down_limit 给 1
+//	9999999（99,999.99 元）—— 北交所新股 920xxx，同批 down_limit 给 0
+//	10000000（100,000.00 元）—— 科创板 688827.SH，同批 down_limit 给 1
+//	100000000（1,000,000.00 元）—— 创业板/主板新股，同批 down_limit 给 1
 //
 // 接口对"无限制"既不返回 NULL 也不返回 0，所以 fenPtr 的 `<=0` 挡不住它们：一旦原样
 // 落库，"距涨停还有多少"会算出天文数字，"跌停价 0.01 元"更是凭空造出的语义。
-// 归一放在写入侧（数据面一次真相），消费侧不许各自复制阈值 —— 阈值散到 signal/screener
-// 就等于没有。组长 20261123 裁定二·方案 (a)。
+// 归一放在写入侧（数据面一次真相），消费侧不许各自复制阈值。
 var noLimitUpSentinel = map[model.Fen]bool{9999999: true, 10000000: true, 100000000: true}
 
 // upLimitFen 上限价的三态：哨兵极值与 <=0 一律 unknown。
@@ -394,7 +403,7 @@ func upLimitFen(v model.Fen) *model.Fen {
 
 // downLimitFen 下限价的三态：1 分（0.01 元）是"没有下限"的编码，不是价格。
 //
-// 实测这批 20 行 down_limit=1 全部与上面的极值上限价同批出现（新股无跌幅限制）。真实
+// down_limit=1 与上面的极值上限价同批出现（新股无跌幅限制）。真实
 // 跌停价到不了 0.01 元量级：面值退市边缘的个股也在 10 分以上，所以这一条不会吃掉真值。
 // 0 与负数仍走 fenPtr 的 <=0 支路（既有行为不变）。
 func downLimitFen(v model.Fen) *model.Fen {

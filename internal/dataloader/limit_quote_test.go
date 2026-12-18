@@ -26,6 +26,7 @@ type quoteStub struct {
 	adj     [][]interface{} // ts_code, trade_date, adj_factor
 	suspend [][]interface{} // ts_code
 	limit   [][]interface{} // ts_code, trade_date, up_limit, down_limit
+	index   [][]interface{} // ts_code, trade_date, close（index_daily）
 
 	failLimit bool // stk_limit 单独报错：T14 用它验"降级不中断"
 	calls     map[string]int
@@ -37,6 +38,7 @@ var quoteStubFields = map[string][]string{
 	"adj_factor":  {"ts_code", "trade_date", "adj_factor"},
 	"suspend_d":   {"ts_code"},
 	"stk_limit":   {"ts_code", "trade_date", "up_limit", "down_limit"},
+	"index_daily": {"ts_code", "trade_date", "close"},
 }
 
 func (s *quoteStub) handler(t *testing.T) http.HandlerFunc {
@@ -67,6 +69,8 @@ func (s *quoteStub) handler(t *testing.T) http.HandlerFunc {
 			items = s.suspend
 		case "stk_limit":
 			items = s.limit
+		case "index_daily":
+			items = s.index
 		}
 		if items == nil {
 			items = [][]interface{}{}
@@ -252,7 +256,7 @@ func TestSyncOneDayFillsExtendedQuotes(t *testing.T) {
 	}
 }
 
-// TestSyncOneDayStkLimitFailureDegradesNotFatal T14（验收硬项）：
+// TestSyncOneDayStkLimitFailureDegradesNotFatal：
 // 新数据源 stk_limit 失败时，syncOneDay 必须**照常返回 nil**、五列留 NULL，
 // 并且留一条可见的告警行 —— 一根限价线的缺失不得打断收盘链（估值、停牌、选股照跑）。
 func TestSyncOneDayStkLimitFailureDegradesNotFatal(t *testing.T) {
