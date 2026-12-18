@@ -434,7 +434,7 @@ func TestPartialBatchReply(t *testing.T) {
 // 全部候选记 Failed（不是"评审说不买"），且不写任何决策行。
 // TestReviewEvidenceFailureYieldsNoDecision 不可降权维度（news）问不出来时不批：
 // 证据不全就凑一个决策，等于把"没查过的风险"读成"没有风险"。
-// 2026-11-03 定参⑤把 value 单独移出这一类（见 TestReviewValueFailureDegradesNotFails），
+// value 被单独移出这一类（见 TestReviewValueFailureDegradesNotFails），
 // 所以这里必须用 news 而不是原来的 value —— 三条严格维度（tech/news/sector）
 // 的"缺一个就不批"不变量仍然要有用例守着，用例本身不能跟着维度漂走。
 func TestReviewEvidenceFailureYieldsNoDecision(t *testing.T) {
@@ -460,9 +460,9 @@ func TestReviewEvidenceFailureYieldsNoDecision(t *testing.T) {
 	}
 }
 
-// TestReviewValueFailureDegradesNotFails 定参⑤：value（基本面）维度问不出来时
-// 降权继续，不整批判失败。出处是 20261030 —— 20 只候选的 value 阶段全部超时，
-// 按旧口径当日零计划、零评审样本，代价远大于少看一个估值维度。
+// TestReviewValueFailureDegradesNotFails value（基本面）维度问不出来时
+// 降权继续，不整批判失败。整批 value 超时会按旧口径当日零计划、零评审样本，
+// 代价远大于少看一个估值维度。
 // 三条要求：① 决策照常常现且不判 Failed；② 减维必须明明白白告诉模型（不许静默减维）；
 // ③ value 的 failed 行仍留在库里，当日重跑会补问它（不能把缺的维度永久钉死）。
 func TestReviewValueFailureDegradesNotFails(t *testing.T) {
@@ -492,7 +492,7 @@ func TestReviewValueFailureDegradesNotFails(t *testing.T) {
 	}
 }
 
-// TestRetryBudgetStopsWhenRoundDeadlineIsSpent 20261030 的真因修复：单条 prompt 用满
+// TestRetryBudgetStopsWhenRoundDeadlineIsSpent 预算不足的修复：单条 prompt 用满
 // 10 分钟就吃光 12 分钟整轮预算，第 2 次重问一进 client 就看到 ctx 已 Done，
 // 失败原因被写成"重试第 2 次前上下文已取消"——把"预算不够"误诊成"模型抖动"。
 // 现在重问前先算剩余预算，不足就立即记失败行，理由写明缺多少。
@@ -830,7 +830,7 @@ func TestReviewDisabledMeansNoBuy(t *testing.T) {
 
 // TestReviewNoPromptAttachesSearch 联网边界：现在没有任何一条 prompt 挂 web_search。
 //
-// 这条断言是 2026-10-09 那次事故的护栏。当时的形态是"只有消息面挂检索"，实测：
+// 这条断言是"只有消息面挂检索"历史形态的护栏。那个形态下实测：
 // 服务端从不执行这个工具（响应里从来没有检索条目，模型自陈没有联网工具），
 // 而 prompt 声称"你会拿到 web_search 工具"时，20 只批次稳定地把工具调用写成
 // <｜｜DSML｜｜ 标签文本返回 → JSON 解析全批失败 → 当日 20 只候选全部记 LLM_FAILED、零计划。

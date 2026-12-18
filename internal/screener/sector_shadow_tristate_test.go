@@ -8,13 +8,13 @@ import (
 	"jingzhe-trader/internal/model"
 )
 
-// 影子清单空集可区分（派工 20261112 §三 唯一工单项）。
+// 影子清单空集可区分（三态契约）。
 //
 // 改动前 SectorShadowBrief 用 len(...)==0 一把返回空串，把三种日子压成同一个数据面：
 //
 //	① screen.sector_shadow=false             → 无键
 //	② 开关 true 且 RegimeClosed=true（互斥）  → 无键
-//	③ 开关 true、清单算过但当日 0 淘汰         → 无键  ← 与 ① 同形，就是 11-10 的坑
+//	③ 开关 true、清单算过但当日 0 淘汰         → 无键  ← 曾与 ① 同形，无法定性
 //
 // 现在 ③ 必须写出键，值为一句"板块影子 0 只…"；①② 的"无键"与逐字节同型不许动。
 // 载体是 Report.SectorShadow 的 nil（没算过）vs 空非 nil（算过、结果为空），
@@ -44,7 +44,7 @@ func TestSectorShadowBriefTriState(t *testing.T) {
 	}
 }
 
-// TestSectorShadowBriefEmptyNotConfusedWithDisabled 本工单核心诉求的直接断言：
+// TestSectorShadowBriefEmptyNotConfusedWithDisabled 三态核心诉求的直接断言：
 // 两个 Report 只差 nil / 空非 nil，摘要必须一个空串、一个非空 —— 两者同形就是要修的缺陷。
 func TestSectorShadowBriefEmptyNotConfusedWithDisabled(t *testing.T) {
 	disabled := (&Report{}).SectorShadowBrief()
@@ -72,8 +72,8 @@ func TestSectorShadowBriefEmptyNotConfusedWithDisabled(t *testing.T) {
 	}
 }
 
-// TestSectorShadowBriefFormatLockNonEmpty 回归锁：有清单那一态的文案必须与 11-12 首批实盘
-// 落地原文同型（本工单不许顺手动它）。
+// TestSectorShadowBriefFormatLockNonEmpty 回归锁：有清单那一态的文案必须与首批实盘
+// 落地原文同型（本契约不许顺手动它）。
 func TestSectorShadowBriefFormatLockNonEmpty(t *testing.T) {
 	one := (&Report{SectorShadow: []model.Candidate{{
 		TsCode: "600000.SH", Name: "浦发银行", Industry: "银行",
@@ -112,7 +112,7 @@ func TestSectorShadowFunnelTriStateEndToEnd(t *testing.T) {
 		// ③ 开关开启 + 当日 0 淘汰：非 nil 空清单 + 「0 只」句 —— 本次新增的形态。
 		{name: "开启+0淘汰", shadow: true, topK: 1, marketOK: true, wantNilList: false,
 			wantBrief: emptyShadowBriefText, wantDrops: 0, wantCands: shadowCodes},
-		// 对照：开关开启 + 有淘汰，行为与 11-12 实测一致（总数句，不进 0 只分支）。
+		// 对照：开关开启 + 有淘汰，行为与既有实测一致（总数句，不进 0 只分支）。
 		{name: "开启+全淘汰", shadow: true, topK: 0, marketOK: true, wantNilList: false,
 			wantBriefPrefix: "板块影子 12 只（", wantDrops: shadowCodes, wantCands: 0},
 		// ② 互斥：开关开启但当日关闸，清单仍 nil、摘要仍空（维持现状）。

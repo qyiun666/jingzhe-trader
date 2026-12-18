@@ -135,7 +135,7 @@ func valueBlock(it signal.BuyRequest) string {
 //
 // 这里刻意不给"检索任务"：系统没有公告/新闻数据源，写一段"去查这只票的风险公告"
 // 只会让模型要么把工具调用写成文本（当日全批解析失败），要么编一句"检索未见风险公告"
-// 当成结论送进决策（2026-10-09 实测，见 prompts.go 的联网边界）。
+// 当成结论送进决策（原因见 prompts.go 的联网边界）。
 func newsBlock(it signal.BuyRequest) string {
 	r := it.Rules
 	return fmt.Sprintf(
@@ -158,8 +158,7 @@ func sectorBlock(it signal.BuyRequest) string {
 // batchMoney 整批共用的资金口径（同一天所有候选面对的是同一个账户）。
 //
 // 【交易成本】那一行的数字取自本批第一只标的的个股费用档；文案里的"场内基金免"
-// 是 ETF 补口时代留下的字面，随链路裁撤（20261214）后不再有基金档实际产生，
-// 但保留原文以维持个股 prompt 逐字节不变（见 20261215 ETF 清理 handoff）。
+// 是历史遗留字面，保留原文以维持个股 prompt 逐字节不变（黄金回归钉住）。
 func batchMoney(items []signal.BuyRequest) string {
 	b := items[0].Budget
 	return fmt.Sprintf(

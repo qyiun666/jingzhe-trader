@@ -12,7 +12,7 @@ import (
 
 // RuleEvidence 规则算出的证据列。
 //
-// 用户拍板：买卖决策交给 LLM，规则信号（原 ma_cross 等）降级为喂进 prompt 的证据，
+// 买卖决策交给 LLM，规则信号（原 ma_cross 等）降级为喂进 prompt 的证据，
 // 不再自己产指令 —— 本结构因此没有任何"是否通过"字段，只有数值。
 // 其中后五项（MaxDropPct / LimitDownDays / VolDownDays / OffHighPct / VolPct）是
 // 消息面 prompt 的唯一素材：接口拿不到新闻，只能用价格异常代替，且必须让模型知道这一点。
@@ -117,7 +117,7 @@ func stdevPct(xs []float64) float64 {
 	return math.Sqrt(sq / float64(len(xs)-1))
 }
 
-// ===== 涨跌停可成交性判定（阶段1 影子，无条件观测）=====
+// ===== 涨跌停可成交性判定（影子观测，无条件观测）=====
 //
 // 判定器只消费交易所公布的涨停价/跌停价，内部不出现任何涨跌幅阈值：
 // 主板/ST/创业板/科创板/北交所的差异完全由档位价格承载，判定器不看板块。
@@ -218,14 +218,14 @@ func JudgeLimitDay(px LimitDay) LimitVerdict {
 	return LimitVerdict{State: LimitTradeable}
 }
 
-// sealOf 封板形态。一字 = 开盘/最高/最低同一价（立项 2026-12-02 口径 O=H=L=涨停；
+// sealOf 封板形态。一字 = 开盘/最高/最低同一价（口径 O=H=L=涨停；
 // 本函数不做档位比较，"=涨停"由上方 state 分支承载）。
 //
 // open 缺失（0=未落库）时退回 high==low：合法 K 线上 open 必在 [low,high] 内，
 // H==L 已蕴含 O==H==L，不因缺一列把真一字降级。反过来 O≠H 而 H==L 只可能是
 // 脏数据（开盘竞价曾离开档位），归非一字——这是 open 列在形态判定里的唯一职责。
 //
-// 本仓无停牌列，全天停牌且收在档位上会被判为一字，这是阶段1 已声明的限制。
+// 本仓无停牌列，全天停牌且收在档位上会被判为一字，这是观测面已声明的限制。
 func sealOf(px LimitDay) LimitSeal {
 	if px.High <= 0 || px.Low <= 0 {
 		return SealUnresolved
@@ -259,7 +259,7 @@ type T1Outcome struct {
 // RecoverT1 用次日实际行情回收一张影子单，只用交易所档位：
 // 买向全天最低价不离开涨停价 ⇒ 一字涨停买不到；卖向最高价不离开跌停价 ⇒ 一字跌停卖不掉；
 // 其余按次日开盘价可成交（保守近似，不含盘中排队）。high/low 缺失时不判一字。
-// 本仓无 pre_close 列，除权日的 RetPct 会失真且不记异常 —— 阶段1 已声明的限制。
+// 本仓无 pre_close 列，除权日的 RetPct 会失真且不记异常 —— 观测面已声明的限制。
 func RecoverT1(d model.Direction, q T1Quote) T1Outcome {
 	if r := limitPairErr(q.Up, q.Down); r != "" {
 		return T1Outcome{Reason: r, Anomaly: true}
@@ -281,7 +281,7 @@ func RecoverT1(d model.Direction, q T1Quote) T1Outcome {
 	return out
 }
 
-// ===== limit_brief 影子摘要（裁定③⑤⑥：只附加进 screen:topn 载荷末尾，不进任何决策）=====
+// ===== limit_brief 影子摘要（只附加进 screen:topn 载荷末尾，不进任何决策）=====
 
 // limitBriefTop 摘要最多列出的只数（与板块影子先例 sectorShadowTop 一致）。
 const limitBriefTop = 10
@@ -365,7 +365,7 @@ func limitEntry(code string, v LimitVerdict, px LimitDay) string {
 	return s
 }
 
-// ===== 数据面适配器（裁定【1】：store 不得反向依赖 signal，转换写在这一侧）=====
+// ===== 数据面适配器（store 不得反向依赖 signal，转换写在这一侧）=====
 
 // fenOrZero 把库里的三态（非 nil=有值 / nil=NULL=没这个档位）转成 LimitDay 的「无值=0」表示。
 // nil 不等于 0 元：0 在这里只表示「没有这个数」，判定器据此落 unknown/limit_le0。
@@ -379,11 +379,11 @@ func fenOrZero(p *model.Fen) model.Fen {
 // LimitDays 把 store.LimitRowsFor 的封板价格截面转成判定输入。
 //
 // 只搬值、不补键：库里当日没有某只票的行 ⇒ 那个键在结果 map 里也不出现，摘要据此记
-// no_row；这里若给缺失的票造一个零值条目，就把「交易所没供数」压成了「档位是 0」（裁定【1】）。
+// no_row；这里若给缺失的票造一个零值条目，就把「交易所没供数」压成了「档位是 0」。
 //
-// 价族五列（raw_close/open/high/low/两档）同一次读进 LimitRow（2026-12-02 立项：
-// 阶段1.5 观测面扩展）。三列 OHLC 的三态在这里塌成「0=无值」，形态判定见 sealOf：
-// 齐全可判一字/非一字，缺失落 unresolved——「没读到」与「形态是一字」在载荷上永不混同。
+// 价族五列（raw_close/open/high/low/两档）同一次读进 LimitRow。三列 OHLC 的三态在这里
+// 塌成「0=无值」，形态判定见 sealOf：齐全可判一字/非一字，缺失落 unresolved——
+// 「没读到」与「形态是一字」在载荷上永不混同。
 func LimitDays(rows map[string]store.LimitRow) map[string]LimitDay {
 	out := make(map[string]LimitDay, len(rows))
 	for code, r := range rows {

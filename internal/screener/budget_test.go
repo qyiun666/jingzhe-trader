@@ -9,9 +9,8 @@ import (
 
 // TestBudgetPerSlotTakesStricter 可用资金这一级的预算线 = 现金均分与风控单票上限取严。
 //
-// 这是 P0 口径修复的正面断言：20261008 现金 11833.80 / 2 槽 = 5916.90 元，而弱势试探
-// 的单票上限是 1183.38 元，漏斗按前者放行、决策链按后者砍单，于是 4/20 候选
-// （002675/600216/600763/688050）是"选出来就永远买不起"的票。
+// 现金均分口径（如 11833.80 / 2 槽 = 5916.90 元）会放行高出弱势档单票上限
+// （1183.38 元）的候选，而决策链按后者砍单，于是出现"选出来就永远买不起"的票。
 func TestBudgetPerSlotTakesStricter(t *testing.T) {
 	const cash = model.Fen(1183380) // 11833.80 元
 	cases := []struct {
@@ -59,8 +58,8 @@ func TestAffordableStageUsesCapLine(t *testing.T) {
 	if ok, _ := affordableStage(model.Fen(1263), b.Cash/model.Fen(b.Slots), 0); !ok {
 		t.Errorf("旧的均分口径应放行一手 1263 元（用于对照，证明差异来自收口）")
 	}
-	// 下界缺省（MinFen=0）时判据与 B1 之前逐位一致：不给口径不等于凭空收紧。
-	// 8.33 元/股（上海银行 11-03 实价）一手 833 元：旧口径放行，B1 有下界时判空洞。
+	// 下界缺省（MinFen=0）时判据与只有上界时逐位一致：不给口径不等于凭空收紧。
+	// 8.33 元/股（示例低价股）一手 833 元：无下界口径时放行，有下界时判空洞。
 	if ok, _ := affordableStage(model.Fen(833), line, 0); !ok {
 		t.Errorf("无下界口径时一手 833 元应放行（旧行为）")
 	}

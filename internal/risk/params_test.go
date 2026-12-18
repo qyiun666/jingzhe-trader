@@ -18,7 +18,7 @@ func TestDefaultParamsBaseline(t *testing.T) {
 	assertEqF(t, "基准", "MaxPositionPct", p.MaxPositionPct, 0.40)
 	assertEqF(t, "基准", "StopLossPct", p.StopLossPct, 0.08)
 	assertEqF(t, "基准", "TrailingStopPct", p.TrailingStopPct, 0.05)
-	// 0.06 → 0.08（20261103 定参②）：arm=6% 配 d=5% 的触发价下限只有成本×1.007，
+	// arm=6% 配 d=5% 的触发价下限只有成本×1.007，
 	// 而小单双边摩擦实测 1.09%~1.78% —— 止盈在武装线附近触发即注定净亏。
 	// 静态下限与 config risk.trailing_arm_pct 的 KeySpec 默认值必须一致，
 	// 两处不一致时线上取 config（deps.go 覆盖基准），但读代码的人会被基准值误导。
@@ -183,7 +183,7 @@ func TestWeakParamsRaisesMinAmountFloor(t *testing.T) {
 	}
 }
 
-// TestWeakParamsBlocksBuysByDefault 弱势试探期买入闸（20261103 定参①）：
+// TestWeakParamsBlocksBuysByDefault 弱势试探期买入闸：
 // 判到弱势 + 键没配（默认 false）= 一律不下发买单；显式回退才放行。
 // 断言"默认即拦截"很关键——线上库里没有这个键，生效值全靠这里的零值方向。
 func TestWeakParamsBlocksBuysByDefault(t *testing.T) {
@@ -232,14 +232,14 @@ func TestFrictionPctMatchesRealFills(t *testing.T) {
 	}
 }
 
-// TestTrailingArmPctForCoversFriction 定参②的算术不变量：
+// TestTrailingArmPctForCoversFriction 动态武装线的算术不变量：
 // 触发价下限 = 成本×(1+arm)×(1−d) 必须高于 成本×(1+摩擦)，即触发后净毛利为正。
 //
 // 同时锁住旧参数为什么是错的：arm=6% 配 d=5% 时触发价只到成本×1.007（+0.70% 毛利），
 // 而 595 元那笔摩擦 1.78% → 净 -1.08%，止盈一触发就必亏，与标的涨跌无关。
-// 这笔就是 20261103 601328 的形状（+3.75% 浮盈翻成 -2.28% 实现）。
+// 这笔就是该动态武装线针对的真实形状（+3.75% 浮盈翻成 -2.28% 实现）。
 //
-// 安全垫的口径要说清：定参给的公式把 1pp 加在**价格侧**（arm），落到净收益是
+// 安全垫的口径要说清：公式把 1pp 加在**价格侧**（arm），落到净收益是
 // pad×(1−d)=0.95%，不是 1.00%。这里按公式实现并在测试里钉死这个换算，
 // 免得日后有人"顺手修正"成收益侧、把武装线抬高到 8.05% 而以为只是四舍五入。
 func TestTrailingArmPctForCoversFriction(t *testing.T) {

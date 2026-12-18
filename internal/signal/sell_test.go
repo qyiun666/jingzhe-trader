@@ -92,7 +92,7 @@ func TestSellTrailingStopArm(t *testing.T) {
 	}
 }
 
-// TestTrailingStopReplay20261022 用 10-22 600704 的真实数据回放：
+// TestTrailingStopReplay20261022 用 600704 的真实数据回放：
 // 成本/期间高 5.07、收盘 4.81。旧口径 highGate=5.07×0.95=4.8165 会触发
 // "移动止盈"（当天实际就是这样卖出的）；新口径高点未达 5.07×1.06=5.3742，
 // 8% 止损线 4.6644 未破，持有 8 个交易日 <10 日排名淘汰豁免 → 不应出卖单。
@@ -166,7 +166,7 @@ func rankOutHold(daysHeld int, ro RankOutPolicy) HoldingCtx {
 	return h
 }
 
-// TestSellRankOutMinHold 最小持有期（signal.rank_out_min_hold_days，2026-10-14 组长批准）：
+// TestSellRankOutMinHold 最小持有期（signal.rank_out_min_hold_days）：
 // 持有未满 → 排名淘汰豁免；满 → 照常淘汰；持有期未知（-1，老同步持仓缺日期）→
 // 不适用保护（缺数据不是锁仓理由）；MinHoldDays=0 → 旧口径逐位一致。
 func TestSellRankOutMinHold(t *testing.T) {
@@ -367,10 +367,10 @@ func TestEvalPriceRulesPriority(t *testing.T) {
 	}
 }
 
-// TestTrailingStopReplay20261103 用 11-03 601328 的真实形状回放定参②的修复：
+// TestTrailingStopReplay20261103 用 601328 的真实形状回放动态武装线的修复：
 // 持仓 cost 8.26 元、期间高 8.76 元（仅高出旧武装线 8.26×1.06=8.7556 共 0.0044 元）、
-// 11-03 现价 8.13 元 ≤ 旧触发线 8.76×0.95=8.322 → 旧参数会卖在 8.13（实际实现 -18.83，
-// 把 11-02 的 +3.75% 浮盈翻成亏损）。
+// 现价 8.13 元 ≤ 旧触发线 8.76×0.95=8.322 → 旧参数会卖在 8.13（实际实现 -18.83，
+// 把 +3.75% 浮盈翻成亏损）。
 //
 // 新参数下不应出卖单：这笔名义 826 元的摩擦约 1.31%，动态武装取静态下限 8%
 // → 武装线 8.92 元，8.76 未达 → 移动止盈未武装；8% 止损线 7.60 元未破；15% 止盈未到。
@@ -391,7 +391,7 @@ func TestTrailingStopReplay20261103(t *testing.T) {
 	}
 }
 
-// TestRankOutSuspendedInWeakProbe 定参③：弱势试探档停用规则 4（DisabledNow 由 Service
+// TestRankOutSuspendedInWeakProbe 弱势试探档停用规则 4（DisabledNow 由 Service
 // 按 p.WeakProbe 与 signal.rank_out_weak_enabled 合成）。停用后未进保留带也不出淘汰单，
 // 但价格型三线必须照常工作——停用的是"排名换仓"，不是下跌保护。
 func TestRankOutSuspendedInWeakProbe(t *testing.T) {

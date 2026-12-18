@@ -13,7 +13,7 @@ import (
 	"jingzhe-trader/internal/store"
 )
 
-// AlertCodeScreenEmpty 候选为 0 的 urgent 告警码（附录 B）。
+// AlertCodeScreenEmpty 候选为 0 的 urgent 告警码。
 const AlertCodeScreenEmpty = "SCREEN_EMPTY"
 
 // momentumBars 动量/低波因子与板块强弱所需的日线根数（约一个月）。
@@ -62,17 +62,15 @@ type Budget struct {
 	Slots    int
 	MarketOK bool // 大盘是否允许开新仓（指数在门槛均线上方；门槛关闭时恒 true）
 	// CapFen 风控口径的单票上限（risk.RiskParams.SingleCapFen），0 表示调用方没给口径。
-	// "买不买得起"必须以它为准而不是现金均分：现金 11833.80/2 槽 = 5916.90 元，
-	// 而弱势试探的单票上限只有 1183.38 元，用均分口径选出来的高价股，
-	// 进决策链必被 RuleLotUnaffordable 斩掉（20260930/20261008 实测各 7/20、4/20 只），
-	// 等于每天白跑一遍 LLM 评审并让"候选池"这个观测口径失真。
+	// "买不买得起"必须以它为准而不是现金均分：用均分口径选出来的高价股，
+	// 进决策链必被 RuleLotUnaffordable 斩掉，等于每天白跑一遍 LLM 评审并让"候选池"这个观测口径失真。
 	CapFen model.Fen
 	// MinFen 风控生效的单笔下限（risk.RiskParams.MinAmountFloor 的结果）。0 表示调用方
-	// 没给下界口径 —— "可用资金"这一级退化成只判上界（B1 之前的旧行为）。
+	// 没给下界口径 —— "可用资金"这一级退化成只判上界。
 	//
 	// 必须由调用方注入而不是漏斗自己算：下界是"单票上限 × 比例（弱势 0.75）与绝对下限
 	// 5000 元取小"的风控口径，把这条算式在 screener 里再抄一遍，就会在两处各自漂移，
-	// 而漂移的症状正是"候选进来了却被风控全斩"——B1 修的就是这个。
+	// 而漂移的症状正是"候选进来了却被风控全斩"。
 	// 依赖方向也因此保持不变：screener 仍只依赖 model 与 store（见包注释）。
 	MinFen model.Fen
 	// MAWindow 本次判定所用的大盘均线窗口（供文案回显，0 视为默认深度）。
@@ -88,7 +86,7 @@ type Budget struct {
 // bounds 实际生效的整手金额区间 [minFen, capFen]，以及该区间是否为空集旗标。
 //
 // 空集（下界 > 上界）时把下界置 0 返回 —— 调用方据此退化成只判上界并出声，
-// 而不是让漏斗把整个候选池筛光。个股链与 ETF 补口共用这一份判定，两侧不可能漂移。
+// 而不是让漏斗把整个候选池筛光。
 func (b Budget) bounds() (capFen, minFen model.Fen, emptyWindow bool) {
 	capFen = b.perSlot()
 	minFen = b.MinFen
@@ -115,10 +113,10 @@ func (b Budget) perSlot() model.Fen {
 
 // budgetNote 把"可用资金"这一级实际生效的预算线写成一行日志。
 //
-// 加它的原因是归因成本：20261008 盘查"为什么没有科技股"时，这条线只能从现金、
-// 持仓数与风控参数反推，而它恰恰是解释候选构成最关键的一级。
+// 写这一行的原因是归因成本：这条线恰恰是解释候选构成最关键的一级，不写就只能从现金、
+// 持仓数与风控参数反推。
 //
-// 下界一并写出来（B1）：整手窗口 [下界, 上界] 只有两三百元宽时，"一手买得起"并不等于
+// 下界一并写出来：整手窗口 [下界, 上界] 只有两三百元宽时，"一手买得起"并不等于
 // "能下单"——不写这一行，事后就分不出"这只票被筛掉了"和"这只票根本没法按整手买"。
 func budgetNote(b Budget) string {
 	avg := model.Fen(0)
@@ -169,10 +167,10 @@ type Report struct {
 	// Shadow 闸门关闭时跑完漏斗得到的候选：只用于展示"若开闸会选到谁"，
 	// 不进决策链（Candidates 保持 nil ⇒ 0 指令）。
 	Shadow []model.Candidate
-	// SectorShadow B2 板块影子清单：screen.sector_shadow=true 且 RegimeClosed=false 时，
+	// SectorShadow 板块影子清单：screen.sector_shadow=true 且 RegimeClosed=false 时，
 	// sector 级淘汰的标的落此字段并标 SectorShadowFiltered=true。与 Shadow 互斥：
 	// RegimeClosed=true 时本字段留空（整条漏斗影子已含 sector 级信息，避免重复）。
-	// 三态靠 nil / 空非 nil / 非空区分（派工 20261112 第 4 条）：
+	// 三态靠 nil / 空非 nil / 非空区分：
 	//   nil      = 观测未生效（开关关闭，或关闸互斥）⇒ sector_shadow_brief 键不出现
 	//   空非 nil = 观测已生效、当日 sector 级 0 淘汰  ⇒ 键出现，值为 sectorShadowEmptyBrief
 	//   非空     = 正常清单                                    ⇒ 键出现，值为总数 + 前 N 只
@@ -252,7 +250,7 @@ func (s *Screener) Run(ctx context.Context, tradeDate string, budget Budget) (*R
 		tr.emitRaw("regime", "大盘门槛(关闭，下方为影子)", len(survivors), len(survivors), nil)
 	}
 
-	// B2 板块影子模式：RegimeClosed=false 且 SectorShadow=true 时，sector 级淘汰的标的
+	// 板块影子模式：RegimeClosed=false 且 SectorShadow=true 时，sector 级淘汰的标的
 	// 落 Report.SectorShadow 并标 SectorShadowFiltered=true，供观测"若板块门槛关闭会多出哪些候选"。
 	// 与 RegimeClosed 互斥：关闸时整条漏斗影子已含 sector 级信息，SectorShadow 留空。
 	// 这是「附加」观测：下面的 sector 级 filterStage 与"非强势板块"计数照常执行，
@@ -292,7 +290,7 @@ func (s *Screener) Run(ctx context.Context, tradeDate string, budget Budget) (*R
 		}
 		return true, ""
 	})
-	// 可用资金这一级判的是"风控真的能不能下这一手"，所以上下界都要（B1）。
+	// 可用资金这一级判的是"风控真的能不能下这一手"，所以上下界都要。
 	// 两界自相矛盾（下限 > 上限 ⇒ 整手窗口是空集）时不在这里清空候选池：那会把
 	// "配置坏了"显示成"今天没有符合条件的票"，是最难归因的一种误读。bounds() 已把
 	// 下界置 0（本级退化成只判上界），这里只负责把矛盾本身写进 Notes——风控侧仍会
@@ -370,7 +368,7 @@ func (s *Screener) filterStage(tr *tracer, slug, name string, pool []model.Stock
 
 // pickTopN 因子打分并取前 N 名，组装内存候选（含可解释理由）；
 // 同时多切 BufferN 名产出排名保留带（watch），仅供卖出规则 4 的滞回判定。
-// top 以三下标切片切断后备数组：下游会向候选 append ETF 补口条目，不得写进 watch 视野。
+// top 以三下标切片切断后备数组：附加在候选后的条目不得写进 watch 视野。
 func (s *Screener) pickTopN(pool []model.StockBasic, in *inputs, sectors []model.SectorStat, tr *tracer) (top, watch []model.Candidate) {
 	scored, raw := s.scorePool(pool, in)
 	sort.SliceStable(scored, func(i, j int) bool {
@@ -442,7 +440,7 @@ func (s *Screener) pickTopN(pool []model.StockBasic, in *inputs, sectors []model
 // 返回被选中的分数项、它们原始排名（1-based，保留名次空洞）与因行业上限跳过的只数。
 //
 // 行业为空视为未知：不参与计数、直接放行（漏斗的板块级已剔除无行业归属，
-// 这里只兜 ETF/脏数据；未知不是"这个行业超限了"）。
+// 这里只兜脏数据；未知不是"这个行业超限了"）。
 func cappedRank(scored []Scored, industryOf map[string]string, limit, stop int) (picked []Scored, ranks []int, capDrops int) {
 	if stop <= 0 {
 		return nil, nil, 0
@@ -484,7 +482,7 @@ func (s *Screener) finish(ctx context.Context, tradeDate string, rep *Report) er
 	return s.raiseEmptyAlert(ctx, tradeDate, rep, summary)
 }
 
-// LotWindowDrops 因"没有任何整手倍数能落进 [单笔下限, 单票上限]"而被剔掉的标的数（B1）。
+// LotWindowDrops 因"没有任何整手倍数能落进 [单笔下限, 单票上限]"而被剔掉的标的数。
 //
 // 这个计数决定 0 候选是不是故障。小账户 + 弱势档的窗口只有约 293 元宽，而整手步距是
 // 100×price，所以存在"强势板块里一只都下不了单"的合法日子：那不是数据故障，也不该
@@ -505,7 +503,7 @@ func (r *Report) LotWindowDrops() int {
 // 两者混写成同一句"请人工介入"时，人每天被叫去介入一个不需要介入的东西，
 // 真出故障那天这句就没有分量了。
 //
-// 20261104 加第三级（组长批复）：整手窗口筛光同样是**设计内**结果，按 partial 走。
+// 第三级：整手窗口筛光同样是**设计内**结果，按 partial 走。
 // 判据必须是"淘汰原因里确实有整手窗口这一条"，而不是"看到 0 候选就降级"——
 // 否则数据故障会被这条新出口一并吞掉，那就从"天天误报"翻成"永远不报"，更危险。
 func (s *Screener) raiseEmptyAlert(ctx context.Context, tradeDate string, rep *Report, summary string) error {
@@ -565,7 +563,7 @@ func (r *Report) ShadowBrief() string {
 // shadowTop 告警正文里列出的影子候选条数（只取前几名，全量在日志与 CLI）。
 const shadowTop = 5
 
-// SectorShadowBrief B2 板块影子清单摘要（screen.sector_shadow=true 时才有内容）。
+// SectorShadowBrief 板块影子清单摘要（screen.sector_shadow=true 时才有内容）。
 //
 // 它回答的是与 ShadowBrief 不同的另一个问题：ShadowBrief 在关闸日说"若开闸会选到谁"，
 // 本函数在开闸日说"板块门槛今天挡住了谁"。两者互斥——同一天只会有一句，否则一条 detail
@@ -579,7 +577,7 @@ const shadowTop = 5
 // detail 里，会被 get_logs 与日报整段读出来。超长时从尾部整只丢弃（不截半只——半条记录
 // 断在串里连代码都读不出来），丢弃只数由"列前 N"如实反映，总数永远是精确值。
 //
-// 三态可分（派工 20261112 第 4 条，11-10 那次"开关开了却看不到产物"无法定性的直接教训）：
+// 三态可分：
 //
 //	r.RegimeClosed 或 SectorShadow == nil → ""     载荷不写键（观测未生效；关闭态逐字节同型）
 //	清单为空但非 nil                      → 0 只句  载荷写键，证明观测已生效且当日确实 0 淘汰

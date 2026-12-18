@@ -7,10 +7,10 @@ import (
 	"jingzhe-trader/internal/model"
 )
 
-// 否决规则名（落 order_ticket 记录与日志，验收 #7/#8 的取值契约）。
+// 否决规则名（落 order_ticket 记录与日志的取值契约）。
 const (
 	RuleAllowNewPosition = "allow_new_position"
-	// RuleBuysBlocked 弱势试探期买入闸（20261103 定参①）：整条买入链关掉。
+	// RuleBuysBlocked 弱势试探期买入闸：整条买入链关掉。
 	// 与 allow_new_position 分开命名，是为了让事后归因能分清"弱势不许买"和
 	// "风控本来就不允许开新仓"——前者是政策，后者是账户结构。
 	RuleBuysBlocked = "weak_buy_disabled"
@@ -65,7 +65,7 @@ type Decision struct {
 }
 
 // Manager 批次累计风控管理器：同一批多笔买入按序核算，
-// 已通过的在途金额即时累计，合计超总仓位上限必须拒绝后续笔（历史 P0 bug 回归点）。
+// 已通过的在途金额即时累计，合计超总仓位上限必须拒绝后续笔。
 type Manager struct {
 	P RiskParams
 }
@@ -77,7 +77,7 @@ func NewManager(p RiskParams) *Manager { return &Manager{P: p} }
 //
 // 累计语义：committed = 现有持仓市值 + 本批已通过金额；每笔通过后立即累加，
 // 因此第 N 笔即使单笔未超单票上限，只要使合计突破总仓位上限就会被拒，
-// reject_rule 固定为 max_total_position（验收 #7）。
+// reject_rule 固定为 max_total_position。
 func (m *Manager) CheckBatch(intents []BuyIntent, st AccountState) []Decision {
 	out := make([]Decision, 0, len(intents))
 	committed := st.PositionsMV
@@ -112,7 +112,7 @@ func (m *Manager) CheckBatch(intents []BuyIntent, st AccountState) []Decision {
 			dec.RejectMsg = msg
 		}
 
-		// 0) 弱势试探期买入闸（20261103 定参①）：判到弱势就整条买入链关掉。
+		// 0) 弱势试探期买入闸：判到弱势就整条买入链关掉。
 		// 放在最前面是因为它优先于一切——加仓也拦（试探仓的轮换本身就是被拦的行为），
 		// 且拦单不拦判决：LLM 评审、影子清单、screen:topn 与归因留痕都在上游照常完成，
 		// 样本零成本继续积累，回退只需把 signal.weak_buy_enabled 设回 true。
@@ -195,14 +195,13 @@ func (m *Manager) CheckBatch(intents []BuyIntent, st AccountState) []Decision {
 			out = append(out, dec)
 			continue
 		}
-		// 摩擦闸（20261103 定参①）：确定的成本必须小于不确定的预期收益。
+		// 摩擦闸：确定的成本必须小于不确定的预期收益。
 		// ExpectedExcessPct 只能取归因的"买入 vs 跳过"差值，且**不显著时按 0**——
-		// 0 意味着任何正摩擦都被拦，这是组长明确确认的设计意图（宁可长期空仓等
-		// 样本与信号变强），不是缺陷。放在金额定稿之后：先算出真实名义额再估摩擦，
+		// 0 意味着任何正摩擦都被拦，这是刻意的设计意图（宁可长期空仓等样本与信号变强），
+		// 不是缺陷。放在金额定稿之后：先算出真实名义额再估摩擦，
 		// 否则用上限金额估会低估小额单的费率（最低佣金与名义额成反比）。
 		//
-		// 文案里的"个股档"是固定口径：ETF 品种档已随补口链路裁撤（20261214），
-		// 保留原字面是为了个股路径的 trace 文案逐字不变。
+		// 文案里的"个股档"是固定口径，保留原字面是为了 trace 文案逐字不变。
 		if f := FrictionPct(amount); f >= m.P.ExpectedExcessPct {
 			reject(RuleFrictionGate, fmt.Sprintf("摩擦闸：名义 %s 元的双边摩擦 %.2f%% ≥ 预估持有期超额 %.2f%%"+
 				"（个股档；后者取不到显著归因值时按 0，即一律拦；回退键 signal.expected_excess_pct）",
@@ -215,7 +214,7 @@ func (m *Manager) CheckBatch(intents []BuyIntent, st AccountState) []Decision {
 			out = append(out, dec)
 			continue
 		}
-		// 6) 批次累计总仓位（先斩后奏的历史 P0 bug 在此拦截）
+		// 6) 批次累计总仓位（先斩后奏在此拦截）
 		if committed+amount > totalCap {
 			reject(RuleMaxTotalPosition, fmt.Sprintf("批次累计仓位 %d 分 + 本笔 %d 分 超过总仓位上限 %d 分（%.0f%%×总资产）",
 				int64(committed), int64(amount), int64(totalCap), m.P.MaxTotalPositionPct*100))

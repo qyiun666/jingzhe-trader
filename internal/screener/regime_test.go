@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestConfirmStrengthenRequiresConsecutiveDays 定参④：转强要连续 confirmDays 日收盘
+// TestConfirmStrengthenRequiresConsecutiveDays 转强要连续 confirmDays 日收盘
 // 都站上 MA(window)，单日反弹不算转强；转弱方向由调用方保持即时（本函数只管"能否放开"）。
 func TestConfirmStrengthenRequiresConsecutiveDays(t *testing.T) {
 	// 最后两日都高于各自 MA：第 4 日 MA(10,10,11)=10.33<11，第 5 日 MA(10,11,12)=11<12。
@@ -71,8 +71,8 @@ func TestConfirmStrengthenBadCloses(t *testing.T) {
 	}
 }
 
-// TestConfirmStrengthenRealMA60Shape 用本轮实盘形状定标：000300 在 09-28~11-02
-// 每日收盘都低于 MA60（缺口 -6.0% → -10.45% → -9.55%），连续 3 日确认必须恒判"未转强"。
+// TestConfirmStrengthenRealMA60Shape 用实盘形状定标：指数长期在均线下方缓慢下行时
+// （每日收盘都低于均线），连续 3 日确认必须恒判"未转强"。
 // 这里用等价的缩短窗口复刻同一种"长期在均线下方缓慢下行的序列"。
 func TestConfirmStrengthenRealMA60Shape(t *testing.T) {
 	closes := make([]float64, 0, 66)

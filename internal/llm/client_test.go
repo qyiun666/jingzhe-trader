@@ -13,7 +13,7 @@ import (
 // TestCompleteToolCallLeakIsNoAnswer 服务端没执行工具、模型把调用写成正文标签时，
 // 必须归到"这一问没拿到答案"（可重问），不能当成"给了正文但不合契约"。
 //
-// 2026-10-09 实测形态：挂 web_search 的 20 只批次，status=completed、output 里只有
+// 实测形态：挂 web_search 的 20 只批次，status=completed、output 里只有
 // reasoning + message，而 message 正文是 <｜｜DSML｜｜ calls>…</｜｜DSML｜｜ calls>。
 // 判成解析失败会让上层把它误诊成模型不听话；判成空答案才会真的再问一次。
 func TestCompleteToolCallLeakIsNoAnswer(t *testing.T) {
@@ -55,7 +55,7 @@ func TestCompleteNormalJSONNotFlaggedAsLeak(t *testing.T) {
 	}
 }
 
-// TestDecisionPromptReadsUnknownAsNoVeto 组长 seq=141 追加的两条决策口径，同夜随 P0/P1/P2 上线：
+// TestDecisionPromptReadsUnknownAsNoVeto 两条决策口径：
 // ① news=unknown 不许被读成反对意见（只说"不加分不减分"不够，保守读法仍会把整维恒等于否决）；
 // ② ETF 的否决依据里不能再要求"当期 ETF 层面公告"—— 摘掉检索后这个前提永久够不着，
 //
@@ -85,7 +85,7 @@ func TestDecisionPromptReadsUnknownAsNoVeto(t *testing.T) {
 
 // TestNewsPromptPromisesNoSearch news 维度的两条硬约束：不挂检索工具、不许声称有工具。
 //
-// 这是 P1（agent_issues：模型返回 XML 工具调用标签而非 JSON）的回归锁。
+// 这是"模型返回 XML 工具调用标签而非 JSON"的回归锁。
 // 只要有人把 Search 改回 true 或在 prompt 里写回"你会拿到 web_search 工具"，
 // 20 只批次就会重新整批解析失败，当日零计划。
 func TestNewsPromptPromisesNoSearch(t *testing.T) {

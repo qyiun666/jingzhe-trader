@@ -3,7 +3,7 @@
 // 设计要点：
 //   - 过程不落库：候选与淘汰计数只在内存里传递，每级结果写日志，
 //     整条链路唯一落库的产出是 order_ticket；
-//   - 板块是纯硬门槛、不补位（用户拍定）：跌出 Top K 板块的成员当日不参与打分，
+//   - 板块是纯硬门槛、不补位：跌出 Top K 板块的成员当日不参与打分，
 //     0 候选是合法结果，卖出链路不受板块门槛影响；
 //   - 板块强弱自算：申万行业指数日线在 500 积分档无权限（实测返回 0 行），
 //     因此用本地 daily_bar 按 stock_basic.industry 聚合，零新增接口调用；
@@ -36,7 +36,7 @@ type FilterConfig struct {
 	// MaxPerIndustry 因子 TopN 每行业最多几只（0=关闭）。保留带按同一上限选，
 	// 保证"候选一定是保留带成员"——否则买入当晚就可能因排名在半带外被规则 4 淘汰。
 	MaxPerIndustry int
-	// SectorShadow B2 板块影子观测开关：true 时**额外**把 sector 级淘汰的标的落
+	// SectorShadow 板块影子观测开关：true 时**额外**把 sector 级淘汰的标的落
 	// Report.SectorShadow（标 SectorShadowFiltered=true），并由 SectorShadowBrief() 摘要
 	// 写进 screen:topn 快照。
 	// 语义是「附加」不是「替换」：sector 这一级 filterStage 无条件照常执行，
@@ -100,27 +100,25 @@ func sectorGateStage(industry string, hot map[string]bool) (bool, string) {
 // lotsPerShare A 股一手 = 100 股。
 const lotsPerShare = 100
 
-// ReasonLotWindow 整手金额落不进[单笔下限, 单票上限]窗口（20261104 策略 B1）。
+// ReasonLotWindow 整手金额落不进[单笔下限, 单票上限]窗口。
 //
 // 导出是为了让调度器的降级文案（scheduler.emptyReason）与告警分级共用同一个键名：
 // 这条原因字符串在 StageStat.Drops 的 map 里是 key，判"0 候选是不是设计内"必须按它查，
-// 两边各写一遍中文就会漂移——而漂移的结果是"设计内的筛光被报成故障"，正是本次要防的。
+// 两边各写一遍中文就会漂移——而漂移的结果是"设计内的筛光被报成故障"。
 const ReasonLotWindow = "整手金额落不进单笔下限与单票上限之间"
 
 // affordableStage 可用资金筛：一手成本必须落在**风控真的能下单**的金额区间内。
 //
-// 两个边界都必须判，只判上界是缺陷（B1 修正前的形态）：
+// 两个边界都必须判——只判上界会让"过得了漏斗、过不了风控"的候选白过一遍评审：
 //   - 上界 capFen = 单票上限（Budget.perSlot()，与风控 SingleCapFen 同一条线）；
 //   - 下界 minFen = 风控生效的单笔下限（risk.MinAmountFloor 的口径，由调用方注入）。
 //     风控在金额定稿后还会判 `amount < minAmount → 否决`（RuleMinAmount），而申报量
 //     必须是 100 股的整数倍：窗口 [880.34, 1,173.78] 只有 293 元宽，而整手步距是
-//     100×price。11-03 实测 20 只候选里 13 只**没有任何一手倍数能落进这个窗口**
-//     （上海银行一手 833 < 下限、两手 1,666 > 上限），它们照过了漏斗、每天白过一遍
-//     LLM 评审，真开闸时会被 RuleMinAmount 斩掉。11-04 的留痕里模型自己写出了这件事
-//     （九芝堂："一手843元低于单笔下限880.34元，200股又超单票上限…无法合规建仓"）。
+//     100×price，大量价格在这个窗口里没有任何一手倍数落得进去（如上海银行一手
+//     833 < 下限、两手 1,666 > 上限）。
 //
-// minFen<=0（调用方没给下限口径）时退化成只判上界，与修正前逐位一致——不越权凭空
-// 造一条限制线，这与 perSlot() 对 CapFen 的处理同一哲学。
+// minFen<=0（调用方没给下限口径）时退化成只判上界——不越权凭空造一条限制线，
+// 这与 perSlot() 对 CapFen 的处理同一哲学。
 func affordableStage(price model.Fen, capFen, minFen model.Fen) (bool, string) {
 	if capFen <= 0 {
 		return false, reasonUnaffordable
@@ -181,10 +179,9 @@ func hasValuation(s model.StockBasic, tradeDate string) bool {
 
 // listDaysBetween 计算上市自然日数（listDate/tradeDate 均为 YYYYMMDD；解析失败返回 -1）。
 //
-// 以前用 YYYYMMDD 整数相减再按 y*365+m*30+d 换算，遇到"日/月借位"会把月份
-// 字段吃掉：上市 20260125、交易日 20260210 只差 16 天，却算成 85 天；跨年
-// 借位更夸张（20251220→20260301 实际 71 天，算成 2781 天）。60 日新股门槛
-// 因此会被绕过。时间差交给 time.Parse 处理，不再手写日历。
+// 不能用 YYYYMMDD 整数相减再按 y*365+m*30+d 换算：日/月借位会把月份字段吃掉
+// （如 20260125→20260210 实际 16 天，却算成 85 天；跨年借位误差更夸张），60 日
+// 新股门槛因此会被绕过。时间差交给 time.Parse 处理，不手写日历。
 func listDaysBetween(listDate, tradeDate string) int {
 	ld, err := time.Parse("20060102", listDate)
 	if err != nil {

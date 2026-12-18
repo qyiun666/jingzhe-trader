@@ -3,7 +3,7 @@
 // 核心原则：
 //   - DefaultParams 是纯函数：给定总资产，输出生效风控参数（固定基准 + 持仓数自适应 + 物理熔断收口）；
 //   - 物理熔断底线（单票 ≤60% / 总仓 ≤95%）永远生效，不可放宽；
-//   - Manager 批次内累计在途金额，同一批多笔买入合计超总仓位上限必须拒绝（历史 P0 bug）；
+//   - Manager 批次内累计在途金额，同一批多笔买入合计超总仓位上限必须拒绝；
 //   - 本包只做"硬截断"：要不要买、买多少由决策链（LLM）给出，这里负责把它砍回可承受范围。
 //
 // 依赖方向：risk 只依赖 model，无 IO。
@@ -33,7 +33,7 @@ type RiskParams struct {
 	MinConfidence        float64   // 决策置信度下限（模型自报值）
 	// ExpectedExcessPct 摩擦闸的输入：预估持有期超额（小数，0.005=0.5%）。
 	// 取值只能来自归因的"买入 vs 跳过"差值，且**不显著时必须填 0**：0 意味着
-	// 任何正摩擦都会被拦（组长 20261103 定参①，是设计意图而不是缺陷）。
+	// 任何正摩擦都会被拦（这是设计意图而不是缺陷）。
 	ExpectedExcessPct float64
 	// WeakBuyAllowed 弱势试探期是否允许下发买入指令单（config signal.weak_buy_enabled）。
 	// 默认 false（新政策）：true 只是回退开关，由 WeakParams 消费成 BuysBlocked。
@@ -114,7 +114,7 @@ func FrictionPct(amount model.Fen) float64 {
 	return float64(RoundTripCostFen(amount)) / float64(amount)
 }
 
-// TrailingArmPctFor 按当笔名义额推导移动止盈武装线（20261103 定参②）。
+// TrailingArmPctFor 按当笔名义额推导移动止盈武装线。
 //
 // 为什么不能是全局常数：触发价 = 成本×(1+arm)×(1−d)，要净赚就必须
 // (1+arm)(1−d) − 1 > f，而 f 随名义额变化（最低佣金）。所以
@@ -152,17 +152,16 @@ const (
 	CircuitMaxTotalPct  = 0.95 // 总仓位硬上限
 )
 
-// 生效风控基准（固定常数值，删除档位状态机后不再有档位覆盖）。
-// 取原 G1 标准档：原默认档位即 G1，固定成一套使行为与"未落后未防守"时一致。
+// 生效风控基准（固定常数值，无档位状态机）。
 const (
 	baseMaxTotalPositionPct = 0.90 // 总仓位上限
 	baseMaxPositionPct      = 0.40 // 单票上限
 	baseStopLossPct         = 0.08 // 止损
 	baseTrailingStopPct     = 0.05 // 移动止盈回撤
 	// baseTrailingArmPct 移动止盈武装线的**静态下限**（高点至少 +8% 才启用）。
-	// 从 0.06 提到 0.08 的理由是算术而非手感：arm=6% 配 d=5% 时触发价下限
+	// 0.08 的理由是算术而非手感：arm=6% 配 d=5% 时触发价下限
 	// = 1.06×0.95 = 成本×1.007，只锁 +0.7% 毛利，而 600~1,000 元小单的双边摩擦
-	// 实测 1.09%~1.78% —— 止盈只要在武装线附近触发就注定净亏（20261103 601328）。
+	// 1.09%~1.78% —— 止盈只要在武装线附近触发就注定净亏。
 	// 实际生效值由 TrailingArmPctFor 按当笔名义额动态推导，这里只是不可低于的下限。
 	baseTrailingArmPct       = 0.08
 	baseTrailingArmSafetyPct = 0.01 // 动态武装线的安全垫（盖住摩擦之外再留 1pp 利润）
@@ -176,7 +175,7 @@ const (
 // 默认单笔金额下限：5000 元（保费率 ≤0.1%；小资金账户由 MinAmountFloor 自动缩放）。
 const DefaultMinSingleAmountFen = model.Fen(5000 * 100)
 
-// 弱势试探基准（组长 20260924 批准）：门槛关闭（screen.gate_enabled=false）且大盘
+// 弱势试探基准：门槛关闭（screen.gate_enabled=false）且大盘
 // 判定为弱势时，仓位上限收缩到这组值。12000 元账户 ≈ 每笔最多 1200 元，
 // 单笔最大亏损（8% 止损）≈ 96 元，全账户弱势日敞口 ≤1.6%。
 const (
@@ -218,7 +217,7 @@ func WeakParams(p RiskParams, maxTotalPct, maxSinglePct float64) RiskParams {
 	// 仓位上限收缩后，单笔下限按新单票上限重新取比例：不提高比例的话，
 	// 试探档会允许 600 元级交易，双边成本占比接近 2%。
 	p.MinAmountRatio = WeakMinAmountRatio
-	// 弱势试探期买入闸（20261103 定参①）：判到弱势就把"下单"这一侧整体关掉。
+	// 弱势试探期买入闸：判到弱势就把"下单"这一侧整体关掉。
 	// 只关下单，不关评审——漏斗、影子清单与归因留痕继续跑，样本零成本积累；
 	// 已有的持仓仍由价格型三线与弱势减仓管理（下面两条不动是刻意的：
 	// 弱势下的"快跑"能力比"少亏"能力更值钱）。
@@ -269,9 +268,9 @@ func DefaultParams(totalAsset model.Fen) RiskParams {
 		MinSingleAmountFen:   DefaultMinSingleAmountFen,
 		MinAmountRatio:       baseMinAmountRatio,
 		MaxPerIndustry:       baseMaxPerIndustry,
-		// 两项都是"键缺失时=新政策"的取严默认（组长 20261103 定参①）：
+		// 两项都是"键缺失时=新政策"的取严默认：
 		// 弱势试探期不允许买、没有显著归因证据时预期超额按 0（=摩擦全拦）。
-		// 老库里没有这两个键时，行为与今天的定参一致，不需要先写键才生效。
+		// 老库里没有这两个键时，行为与默认一致，不需要先写键才生效。
 		WeakBuyAllowed:    false,
 		ExpectedExcessPct: 0,
 		TotalAsset:        totalAsset,

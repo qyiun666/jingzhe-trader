@@ -1,7 +1,7 @@
 // Package attribution 轻量候选归因：只读既有留痕与日线，回答"当时批/不批的候选，
 // 后来 5/10/20 个交易日表现如何"。
 //
-// 不恢复旧的 review/backtest：不重新选股、不重新问模型、不写库。数据来源只有两处：
+// 只读既有留痕与日线，不重新选股、不重新问模型、不写库。数据来源只有两处：
 //   - run_trace 的 llm:<标的>:decision 决策留痕（ListLLMDecisions）；
 //   - run_trace 的 screen:topn 每日候选快照（ListScreenTopN，含当日 score/factors）。
 //
@@ -142,7 +142,7 @@ func Compute(ctx context.Context, st *store.Store, opts Options) (*Report, error
 		Decisions: len(decisions), Snapshots: len(snaps),
 	}
 	rep.Notes = append(rep.Notes,
-		"净收益按信号日收盘买入、第 N 个交易日收盘卖出估算，已扣双边佣金(最低5元/笔)、卖出印花税0.1%(场内基金免)与过户费；实际执行通常在次日，滑点未计。")
+		"净收益按信号日收盘买入、第 N 个交易日收盘卖出估算，已扣双边佣金(最低5元/笔)、卖出印花税0.1%与过户费；实际执行通常在次日，滑点未计。")
 	if len(snaps) == 0 {
 		rep.Notes = append(rep.Notes, "区间内没有候选快照（功能上线前的留痕），score/factors 不可用，行业与名称取自 stock_basic。")
 	}
@@ -184,7 +184,7 @@ func Compute(ctx context.Context, st *store.Store, opts Options) (*Report, error
 		codes[d.TsCode] = true
 	}
 
-	// 没有 decision 结论的候选：整批证据失败（10-09 的 DSML 泄漏）或部分候选证据不全。
+	// 没有 decision 结论的候选：整批证据失败（如模型返回工具调用标签导致解析失败）或部分候选证据不全。
 	// 从证据行的 subject 还原代码，按"评审失败"计入前瞻收益——失败不是"跳过"，
 	// 收益是"如果当时批了/没批"的反事实，bucket 名字必须说清楚。
 	for date, list := range codesByDate {

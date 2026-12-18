@@ -10,9 +10,9 @@ import (
 	"jingzhe-trader/internal/model"
 )
 
-// B2 输出侧接线（SectorShadowBrief → screen:topn 快照）的回归。
+// 板块影子输出侧接线（SectorShadowBrief → screen:topn 快照）的回归。
 //
-// 派工 20261110 第 7 条要求的四条都在这个文件里：
+// 四条契约都在这个文件里：
 //
 //	① 内容含总数与前 N 只、超长被截断       → TestSectorShadowBriefContentAndTruncation
 //	② 开关 false 零开销（不产出元素/摘要）   → TestSectorShadowBriefZeroCostWhenDisabled
@@ -182,8 +182,7 @@ func TestSectorShadowBriefMutuallyExclusiveWithRegimeClosed(t *testing.T) {
 // TestSectorShadowEnabledChangesNothingButTheShadowList 「附加」而非「替换」的总锁：
 // 开启开关后，sector 级 drops 计数、各级漏斗进出、Notes、候选数、以及已落库的
 // alert:SCREEN_EMPTY detail 文案必须与关闭时逐字相同 —— 唯一允许的差异是 SectorShadow 本身。
-// （a8ae15f 的 keys.go/filter.go 注释把它写成"不落 reasonSectorOut 的替换"，与代码不符，
-// 本用例连同注释一起把真实语义钉死。）
+// （注释曾把它写成"不落 reasonSectorOut 的替换"，与代码不符；本用例把真实语义钉死。）
 func TestSectorShadowEnabledChangesNothingButTheShadowList(t *testing.T) {
 	ctx := context.Background()
 
